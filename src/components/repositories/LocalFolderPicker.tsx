@@ -32,6 +32,7 @@ import {
   type SavedFolderAccess,
 } from "./SavedFolderAccess";
 import { setActiveProjectId, useActiveProjectId } from "../../store/useActiveProjectId";
+import { getProjectTestSnapshot } from "../../Api/Engineering";
 
 type BrowserWithPicker = Window & {
   showDirectoryPicker?: (options?: {
@@ -586,6 +587,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
     setActivationMessage("");
     try {
       const project = await getProject(token, projectId);
+      await getProjectTestSnapshot(token, project.id);
       setActiveProjectId(userId, project.id);
       setActiveProject(project);
       setProjectTarget(project.id);
@@ -595,7 +597,9 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
         `Opened ${project.name}. Its saved snapshot and workflow history are now active.`,
       );
     } catch {
-      setError("Could not open this project session. Refresh the list and try again.");
+      setError(
+        "Could not open this project session. Verify that its saved snapshot is available, or activate the source folder again."
+      );
     } finally {
       setLoading(false);
     }

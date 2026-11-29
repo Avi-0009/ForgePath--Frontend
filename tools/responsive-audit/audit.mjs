@@ -97,12 +97,15 @@ try {
       1
     );
 
-    assert.equal(
-      await page.locator('#signup-password').isVisible(),
-      false
-    );
+    await page.locator('#signup-password').waitFor({
+      state: 'hidden',
+      timeout: 5000,
+    });
     await page.getByRole('button', { name: 'Sign up', exact: true }).click();
-    assert.equal(await page.locator('#login-identifier').isVisible(), false);
+    await page.locator('#login-identifier').waitFor({
+      state: 'hidden',
+      timeout: 5000,
+    });
     assert.equal(await page.locator('#login-identifier').count(), 1);
     await focusIs(page.getByLabel('Full name', { exact: true }));
     await reflow();

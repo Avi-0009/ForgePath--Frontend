@@ -121,7 +121,7 @@ export const engineeringError = async (error: unknown): Promise<string> => {
 
 export const projectTestError = async (error: unknown): Promise<string> => {
   if (error instanceof HTTPError) {
-    if (error.response.status === 404) return "This project or snapshot is no longer available. Refresh your projects.";
+    if (error.response.status === 404) return "Project or saved snapshot unavailable. Open Repositories and activate the source folder again.";
     if (error.response.status === 409) return "The project snapshot changed. Refresh and approve the new snapshot before running tests.";
     if (error.response.status === 503) {
       try {
