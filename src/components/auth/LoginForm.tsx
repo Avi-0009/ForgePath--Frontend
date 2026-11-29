@@ -1,26 +1,23 @@
 import { useState } from "react";
 import { User, Lock, ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useNavigate, NavLink } from "react-router-dom";
-import { z } from "zod";
 import toast from "react-hot-toast";
 import { Login } from "../../Api/Auth";
 import { getApiError } from "../../utils/apiError";
 import { useAuthStore } from "../../store/useAuthStore";
 import logo from '../../assets/forgepath.svg';
+import { loginSchema } from "../../pages/authForm";
 
 interface LoginFormProps {
   setIsSignUp: (val: boolean) => void;
+  initialIdentifier?: string;
+  notice?: string;
 }
-
-// Zod schemas for Login
-const identifierSchema = z.string().min(1, "Username or email is required.");
-const passwordSchema = z.string().min(1, "Password is required.");
-
-const LoginForm = ({ setIsSignUp }: LoginFormProps) => {
+const LoginForm = ({ setIsSignUp, initialIdentifier = "", notice }: LoginFormProps) => {
   const navigate = useNavigate();
   const { login } = useAuthStore();
 
-  const [identifier, setIdentifier] = useState("");
+  const [identifier, setIdentifier] = useState(initialIdentifier);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -28,18 +25,16 @@ const LoginForm = ({ setIsSignUp }: LoginFormProps) => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setFormError("");
 
-    const idVal = identifierSchema.safeParse(identifier);
-    if (!idVal.success) return setFormError(idVal.error.issues[0].message);
-
-    const passVal = passwordSchema.safeParse(password);
-    if (!passVal.success) return setFormError(passVal.error.issues[0].message);
+    const parsed = loginSchema.safeParse({ identifier, password });
+    if (!parsed.success) return setFormError(parsed.error.issues[0].message);
 
     try {
       setIsSubmitting(true);
 
-      const data = await Login(identifier, password);
+      const data = await Login(parsed.data.identifier, parsed.data.password);
       const user = data.user;
 
       login(
@@ -66,7 +61,6 @@ const LoginForm = ({ setIsSignUp }: LoginFormProps) => {
     } catch (err) {
       const msg = await getApiError(err, "Invalid credentials.");
       setFormError(msg);
-      toast.error(msg);
     } finally {
       setIsSubmitting(false);
     }
@@ -96,10 +90,12 @@ const LoginForm = ({ setIsSignUp }: LoginFormProps) => {
         </p>
       </div>
 
+      {notice && <p role="status" className="mb-5 rounded-lg border border-status-green-line bg-status-green-bg p-3 text-xs text-status-green">{notice}</p>}
+
       <form className="space-y-4" onSubmit={handleSubmit}>
         <div>
-          <label className="form-label sr-only" htmlFor="login-identifier">
-            Username or Email
+          <label className="form-label" htmlFor="login-identifier">
+            Username or email
           </label>
           <div className="relative">
             <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-app-dim" />
@@ -108,7 +104,8 @@ const LoginForm = ({ setIsSignUp }: LoginFormProps) => {
               type="text"
               autoComplete="username"
               value={identifier}
-              onChange={(e) => setIdentifier(e.target.value.trim())}
+              onChange={(e) => setIdentifier(e.target.value)}
+              maxLength={254}
               placeholder="Username or Email"
               className="input pl-10 pr-3"
             />
@@ -116,7 +113,7 @@ const LoginForm = ({ setIsSignUp }: LoginFormProps) => {
         </div>
 
         <div>
-          <label className="form-label sr-only" htmlFor="login-password">
+          <label className="form-label" htmlFor="login-password">
             Password
           </label>
           <div className="relative">
@@ -127,7 +124,7 @@ const LoginForm = ({ setIsSignUp }: LoginFormProps) => {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              maxLength={32}
+              maxLength={128}
               placeholder="Your password"
               className="input pl-10 pr-12"
             />
@@ -173,18 +170,6 @@ const LoginForm = ({ setIsSignUp }: LoginFormProps) => {
           </button>
         </div>
 
-        <div className="flex items-center justify-center gap-2 text-app-dim">
-          <span className="h-px w-8 bg-app-line"></span>
-          <span className="text-xs uppercase tracking-widest font-bold">OR</span>
-          <span className="h-px w-8 bg-app-line"></span>
-        </div>
-
-        <NavLink 
-          to="/" 
-          className="font-medium text-app-text hover:text-app-accent transition-colors"
-        >
-          Explore workspace as guest →
-        </NavLink>
       </div>
     </div>
   );

@@ -1,16 +1,13 @@
-import { useState } from "react";
-import { z } from "zod";
-import { NavLink, useNavigate } from "react-router-dom";
-import { Loader2, ArrowLeft, Mail, Key, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowLeft, Eye, EyeOff, Loader2, Lock, Mail, ShieldCheck } from "lucide-react";
 import { RequestPasswordReset, ResetPassword } from "../Api/Auth";
-
-const emailSchema = z.string().email("Invalid email format");
-const resetSchema = z.object({
-  otp: z.string().min(4, "OTP is required"),
-  newPassword: z.string().min(6, "Password must be at least 6 characters"),
-});
+import { getApiError } from "../utils/apiError";
+import { resetEmailSchema, resetPasswordSchema } from "./authForm";
+import logo from "../assets/forgepath.svg";
 
 const ForgotPasswordPage = () => {
+  const navigate = useNavigate();
   const [step, setStep] = useState<"request" | "reset">("request");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
@@ -18,176 +15,127 @@ const ForgotPasswordPage = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const navigate = useNavigate();
+  const [resendDelay, setResendDelay] = useState(0);
 
-  const handleRequestOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (step !== "reset") return;
+    const timer = window.setInterval(() => setResendDelay((seconds) => Math.max(0, seconds - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [step]);
+
+  const requestCode = async () => {
     setError("");
-
-    const validation = emailSchema.safeParse(email);
-    if (!validation.success) {
-      setError(validation.error.issues[0].message);
+    const parsed = resetEmailSchema.safeParse(email);
+    if (!parsed.success) {
+      setError(parsed.error.issues[0].message);
       return;
     }
-
     setIsLoading(true);
     try {
-      await RequestPasswordReset(email);
+      await RequestPasswordReset(parsed.data);
+      setEmail(parsed.data);
       setStep("reset");
-    } catch {
-      setError("Failed to send OTP. Please verify the email address.");
+      setResendDelay(60);
+    } catch (cause) {
+      setError(await getApiError(cause, "Could not request a reset code. Please try again."));
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleResetPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
+  const handleRequestCode = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!isLoading) void requestCode();
+  };
 
-    const validation = resetSchema.safeParse({ otp, newPassword });
-    if (!validation.success) {
-      setError(validation.error.issues[0].message);
+  const handleResetPassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isLoading) return;
+    setError("");
+    const parsed = resetPasswordSchema.safeParse({ otp, newPassword });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0].message);
       return;
     }
-
     setIsLoading(true);
     try {
-      await ResetPassword(email, otp, newPassword);
-      navigate("/auth", { replace: true });
-    } catch {
-      setError("Invalid OTP or server error. Please try again.");
+      await ResetPassword(email, parsed.data.otp, parsed.data.newPassword);
+      setNewPassword("");
+      setOtp("");
+      navigate("/auth", { replace: true, state: { passwordReset: true, identifier: email } });
+    } catch (cause) {
+      setError(await getApiError(cause, "Could not reset your password. Check the code and try again."));
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="min-h-dvh bg-app-bg flex items-start justify-center p-4 pt-8 sm:p-8 sm:pt-[15vh]">
-      <div className="w-full max-w-md mx-auto">
-        
-        {step === "request" ? (
-          <NavLink to="/auth" className="inline-flex items-center gap-2 text-sm font-medium text-app-muted hover:text-app-text transition-colors mb-8">
-            <ArrowLeft className="w-4 h-4" /> Back to login
-          </NavLink>
-        ) : (
-          <button onClick={() => setStep("request")} className="inline-flex items-center gap-2 text-sm font-medium text-app-muted hover:text-app-text transition-colors mb-8">
-            <ArrowLeft className="w-4 h-4" /> Change email
-          </button>
-        )}
-
-        <div className="mb-8">
-          <div className="text-micro tracking-eyebrow uppercase text-app-dim font-bold mb-2">
-            {step === "request" ? "Account Recovery" : "Verification"}
-          </div>
-          <h1 className="font-manrope text-3xl font-extrabold tracking-tight text-app-text mb-3">
-            {step === "request" ? "Reset password" : "Secure your account"}
-          </h1>
-          <p className="text-app-muted text-sm leading-relaxed">
-            {step === "request" 
-              ? "Enter your account email to receive a secure verification code." 
-              : <>We sent a code to <span className="font-semibold text-app-text">{email}</span>. Enter it below with your new password.</>}
-          </p>
+    <main className="flex min-h-dvh items-center justify-center bg-app-bg p-4 sm:p-8">
+      <section className="w-full max-w-lg rounded-2xl border border-app-line bg-app-panel p-6 shadow-panel sm:p-9" aria-labelledby="recovery-title">
+        <div className="mb-8 flex items-center gap-3">
+          <div className="grid size-11 place-items-center rounded-xl border border-app-line bg-app-icon-bg"><img src={logo} alt="" className="size-9" /></div>
+          <div><p className="font-manrope text-base font-extrabold text-app-text">ForgePath</p><p className="text-2xs uppercase tracking-eyebrow text-app-muted">Account recovery</p></div>
         </div>
 
-        {error && (
-          <div role="alert" className="p-3 mb-6 text-sm font-medium text-status-red bg-status-red/10 rounded-lg border border-status-red/20">
-            {error}
-          </div>
-        )}
+        {step === "request" ? <Link to="/auth" className="mb-6 inline-flex items-center gap-2 text-xs text-app-muted hover:text-app-text"><ArrowLeft size={15} />Back to sign in</Link>
+          : <button type="button" onClick={() => { setStep("request"); setError(""); }} className="mb-6 inline-flex items-center gap-2 text-xs text-app-muted hover:text-app-text"><ArrowLeft size={15} />Change email</button>}
 
-        {step === "request" && (
-          <form onSubmit={handleRequestOtp} className="space-y-5">
+        <div className="mb-7">
+          <div className="mb-3 grid size-10 place-items-center rounded-lg border border-app-accent-line-hover bg-app-accent-soft-hover text-app-accent"><ShieldCheck size={19} /></div>
+          <h1 id="recovery-title" className="font-manrope text-2xl font-extrabold tracking-tight text-app-text sm:text-3xl">{step === "request" ? "Reset your password" : "Enter your reset code"}</h1>
+          <p className="mt-2 text-sm leading-relaxed text-app-muted">{step === "request"
+            ? "Enter your account email. If an account matches, we will send a six-digit code."
+            : <>If an account matches <strong className="font-semibold text-app-text">{email}</strong>, a code has been sent. Enter it with a new password.</>}</p>
+        </div>
+
+        {error && <p role="alert" className="mb-5 rounded-lg border border-status-amber-line bg-status-amber-bg p-3 text-xs text-status-amber">{error}</p>}
+
+        {step === "request" ? (
+          <form onSubmit={handleRequestCode} className="space-y-5">
             <div>
-              <label htmlFor="reset-email" className="text-xs font-bold text-app-dim uppercase tracking-wider mb-2 block">
-                Email Address
-              </label>
-              <div className="relative">
-                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-app-dim" />
-                <input
-                  id="reset-email" type="email" autoComplete="email"
-                  className="w-full pl-10 pr-4 py-3 bg-[#1c2124] border border-app-line rounded-xl text-app-text focus:outline-none focus:border-app-accent transition-all shadow-sm"
-                  placeholder="name@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  disabled={isLoading}
-                />
-              </div>
+              <label htmlFor="reset-email" className="form-label">Email address</label>
+              <div className="relative"><Mail size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-app-dim" />
+                <input id="reset-email" type="email" autoComplete="email" className="input pl-10" placeholder="name@example.com"
+                  value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} disabled={isLoading} /></div>
             </div>
-            
-            <button type="submit" disabled={isLoading} className="w-full btn btn-primary h-12 flex justify-center items-center gap-2 mt-2 disabled:opacity-60 text-base font-semibold">
-              {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Send Verification Code"}
+            <button type="submit" disabled={isLoading} className="btn btn-primary h-11 w-full disabled:opacity-60">
+              {isLoading ? <><Loader2 size={16} className="animate-spin" />Requesting code...</> : "Send reset code"}
             </button>
           </form>
-        )}
-
-        {step === "reset" && (
+        ) : (
           <form onSubmit={handleResetPassword} className="space-y-5">
             <div>
-              <label htmlFor="reset-otp" className="text-xs font-bold text-app-dim uppercase tracking-wider mb-2 block">
-                6-Digit OTP Code
-              </label>
-              <div className="relative">
-                <Key className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-app-dim" />
-                <input
-                  id="reset-otp" type="text" inputMode="numeric" autoComplete="one-time-code"
-                  maxLength={6}
-                  className="w-full pl-12 pr-4 py-3 bg-[#1c2124] border border-app-line rounded-xl text-app-text focus:outline-none focus:border-app-accent transition-all tracking-[0.5em] font-mono text-lg font-bold shadow-sm"
-                  placeholder="••••••"
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
-                  disabled={isLoading}
-                />
-              </div>
+              <label htmlFor="reset-otp" className="form-label">Six-digit code</label>
+              <input id="reset-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                className="input font-mono tracking-[0.3em]" placeholder="000000" value={otp}
+                onChange={(event) => setOtp(event.target.value.replace(/\D/g, ""))} disabled={isLoading} />
             </div>
-
             <div>
-              <label htmlFor="reset-password" className="text-xs font-bold text-app-dim uppercase tracking-wider mb-2 block">
-                New Password
-              </label>
-              <div className="relative">
-                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-app-dim" />
-                <input
-                  id="reset-password" type={showPassword ? "text" : "password"} autoComplete="new-password"
-                  className="w-full pl-12 pr-12 py-3 bg-[#1c2124] border border-app-line rounded-xl text-app-text focus:outline-none focus:border-app-accent transition-all shadow-sm"
-                  placeholder="Create a strong password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  disabled={isLoading}
-                />
-                <button
-                  type="button"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-app-dim hover:text-app-text transition-colors"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
+              <label htmlFor="reset-password" className="form-label">New password</label>
+              <div className="relative"><Lock size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-app-dim" />
+                <input id="reset-password" type={showPassword ? "text" : "password"} autoComplete="new-password"
+                  minLength={8} maxLength={128} className="input pl-10 pr-12" placeholder="At least 8 characters"
+                  value={newPassword} onChange={(event) => setNewPassword(event.target.value)} disabled={isLoading} />
+                <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-1 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-md text-app-dim hover:text-app-text">
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div>
+              <p className="mt-2 text-2xs text-app-muted">Use 8 to 128 characters.</p>
             </div>
-
-            <button type="submit" disabled={isLoading} className="w-full btn btn-primary h-12 flex justify-center items-center gap-2 mt-4 disabled:opacity-60 text-base font-semibold">
-              {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Secure Account <ArrowRight className="w-4 h-4" /></>}
+            <button type="submit" disabled={isLoading} className="btn btn-primary h-11 w-full disabled:opacity-60">
+              {isLoading ? <><Loader2 size={16} className="animate-spin" />Updating password...</> : "Reset password"}
             </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-app-muted">
+              <span>Didn't receive a code?</span>
+              <button type="button" disabled={isLoading || resendDelay > 0} onClick={() => void requestCode()}
+                className="font-semibold text-app-accent disabled:cursor-wait disabled:text-app-dim">
+                {resendDelay > 0 ? `Resend in ${resendDelay}s` : "Resend code"}
+              </button>
+            </div>
           </form>
         )}
-
-        <div className="mt-10 flex flex-col items-center gap-5 text-center text-sm text-app-muted">
-          <div className="flex items-center justify-center gap-3 text-app-dim w-full">
-            <span className="h-px flex-1 max-w-10 bg-app-line"></span>
-            <span className="text-xs uppercase tracking-widest font-bold">OR</span>
-            <span className="h-px flex-1 max-w-10 bg-app-line"></span>
-          </div>
-
-          <NavLink 
-            to="/" 
-            className="font-medium text-app-text hover:text-app-accent transition-colors flex items-center gap-1"
-          >
-            Explore workspace as guest <ArrowRight className="w-3.5 h-3.5" />
-          </NavLink>
-        </div>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 };
 

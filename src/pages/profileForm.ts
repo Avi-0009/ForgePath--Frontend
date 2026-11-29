@@ -22,6 +22,7 @@ export const buildProfileUpdatePayload = (
   const fullName = name.trim();
   const normalizedUsername = username.trim().toLowerCase();
   if (!fullName) throw new Error("Full name is required.");
+  if (fullName.length > 100) throw new Error("Full name cannot exceed 100 characters.");
   if (!/^[a-z0-9_]{3,20}$/.test(normalizedUsername)) {
     throw new Error(
       "Username must use 3-20 lowercase letters, numbers, or underscores.",

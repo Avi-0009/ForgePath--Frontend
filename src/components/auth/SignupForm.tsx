@@ -8,56 +8,16 @@ import {
   UserRound,
   AtSign,
 } from "lucide-react";
-import { useNavigate, NavLink } from "react-router-dom";
-import { z } from "zod";
-import toast from "react-hot-toast";
 import { Register } from "../../Api/Auth";
 import { getApiError } from "../../utils/apiError";
 import logo from '../../assets/forgepath.svg';
+import { signupSchema } from "../../pages/authForm";
 
 interface SignupFormProps {
   setIsSignUp: (val: boolean) => void;
+  onRegistered: (username: string) => void;
 }
-
-// Zod schema
-const signupSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .email("Enter a valid email address.")
-    .max(254, "Email is too long.")
-    .transform((value) => value.toLowerCase()),
-
-  username: z
-    .string()
-    .trim()
-    .transform((value) => value.toLowerCase())
-    .pipe(
-      z
-        .string()
-        .min(3, "Username must be at least 3 characters.")
-        .max(20, "Username cannot exceed 20 characters.")
-        .regex(
-          /^[a-z0-9_]+$/,
-          "Username can contain lowercase letters, numbers, and underscores only.",
-        ),
-    ),
-
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters.")
-    .max(128, "Password cannot exceed 128 characters."),
-
-  fullName: z
-    .string()
-    .trim()
-    .min(1, "Full name is required.")
-    .max(100, "Full name cannot exceed 100 characters."),
-});
-
-// Components
-const SignupForm = ({ setIsSignUp }: SignupFormProps) => {
-  const navigate = useNavigate();
+const SignupForm = ({ setIsSignUp, onRegistered }: SignupFormProps) => {
   const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
@@ -65,45 +25,35 @@ const SignupForm = ({ setIsSignUp }: SignupFormProps) => {
 
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [formError, setFormError] = useState("")
+  const [formError, setFormError] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
-  e.preventDefault();
-  setFormError("");
+    e.preventDefault();
+    if (isSubmitting) return;
+    setFormError("");
 
-  const parsed = signupSchema.safeParse({
-    fullName,
-    username,
-    email,
-    password,
-  });
+    const parsed = signupSchema.safeParse({ fullName, username, email, password });
+    if (!parsed.success) {
+      setFormError(parsed.error.issues[0]?.message ?? "Invalid signup details.");
+      return;
+    }
 
-  if (!parsed.success) {
-    setFormError(parsed.error.issues[0]?.message ?? "Invalid signup details.");
-    return;
-  }
-
-  try {
-    setIsSubmitting(true);
-
-    await Register(
-      parsed.data.fullName,
-      parsed.data.username,
-      parsed.data.email,
-      parsed.data.password,
-    );
-
-    toast.success("Account created successfully!");
-    setIsSignUp(false);
-    navigate("/auth");
-  } catch (err: unknown) {
-    const msg = await getApiError(err, "Unable to create your account.");
-    setFormError(msg);
-    toast.error(msg);
-  } finally {
-    setIsSubmitting(false);
-  }
-};
+    try {
+      setIsSubmitting(true);
+      await Register(
+        parsed.data.fullName,
+        parsed.data.username,
+        parsed.data.email,
+        parsed.data.password,
+      );
+      setPassword("");
+      onRegistered(parsed.data.username);
+    } catch (err: unknown) {
+      setFormError(await getApiError(err, "Unable to create your account."));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   return (
     <div className="w-full max-w-md mx-auto">
@@ -125,12 +75,11 @@ const SignupForm = ({ setIsSignUp }: SignupFormProps) => {
           Create your account
         </h1>
         <p className="text-app-muted text-sm">
-          Local-only workspace. Nothing leaves your device.
+          Create a private workspace for your projects.
         </p>
       </div>
 
       <form className="space-y-4" onSubmit={handleSubmit}>
-        {/* FIXED: Added missing Name input field */}
         <div>
           <label className="form-label" htmlFor="signup-full-name">
             Full name
@@ -174,8 +123,8 @@ const SignupForm = ({ setIsSignUp }: SignupFormProps) => {
         </div>
 
         <div>
-          <label className="form-label sr-only" htmlFor="signup-email">
-            Email
+          <label className="form-label" htmlFor="signup-email">
+            Email address
           </label>
           <div className="relative">
             <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-app-dim" />
@@ -184,7 +133,8 @@ const SignupForm = ({ setIsSignUp }: SignupFormProps) => {
               type="email"
               autoComplete="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value.trim())}
+              onChange={(e) => setEmail(e.target.value)}
+              maxLength={254}
               placeholder="you@example.com"
               className="input pl-10 pr-3"
             />
@@ -192,7 +142,7 @@ const SignupForm = ({ setIsSignUp }: SignupFormProps) => {
         </div>
 
         <div>
-          <label className="form-label sr-only" htmlFor="signup-password">
+          <label className="form-label" htmlFor="signup-password">
             Password
           </label>
           <div className="relative">
@@ -203,8 +153,9 @@ const SignupForm = ({ setIsSignUp }: SignupFormProps) => {
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              maxLength={32}
-              placeholder="At least 6 characters"
+              maxLength={128}
+              minLength={8}
+              placeholder="At least 8 characters"
               className="input pl-10 pr-12"
             />
             <button
@@ -244,20 +195,6 @@ const SignupForm = ({ setIsSignUp }: SignupFormProps) => {
             Sign in
           </button>
         </div>
-        
-        <div className="flex items-center justify-center gap-2 text-app-dim">
-          <span className="h-px w-8 bg-app-line"></span>
-          <span className="text-xs uppercase tracking-widest font-bold">OR</span>
-          <span className="h-px w-8 bg-app-line"></span>
-        </div>
-
-        {/* Added NavLink for guest routing */}
-        <NavLink 
-          to="/" 
-          className="font-medium text-app-text hover:text-app-accent transition-colors"
-        >
-          Explore workspace as guest →
-        </NavLink>
       </div>
     </div>
   );

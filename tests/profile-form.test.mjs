@@ -44,6 +44,10 @@ test("profile payload rejects an empty full name", () => {
   );
 });
 
+test("profile payload enforces the backend full name limit", () => {
+  assert.throws(() => buildProfileUpdatePayload("x".repeat(101), "valid_user"), /100 characters/);
+});
+
 test("profile payload rejects invalid usernames", () => {
   for (const username of ["ab", "invalid-name", "spaces fail", "x".repeat(21)]) {
     assert.throws(

@@ -2,9 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import SignupForm from "../components/auth/SignupForm";
 import LoginForm from "../components/auth/LoginForm";
 import AuthVisual from "../components/auth/AuthVisual";
+import { useLocation, useSearchParams } from "react-router-dom";
 
 const AuthPage = () => {
-  const [isSignUp, setIsSignUp] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const isSignUp = searchParams.get("mode") === "signup";
+  const [registeredIdentifier, setRegisteredIdentifier] = useState("");
+  const resetState = location.state as { passwordReset?: boolean; identifier?: string } | null;
+  const setIsSignUp = (value: boolean) => {
+    if (value) setRegisteredIdentifier("");
+    setSearchParams(value ? { mode: "signup" } : {});
+  };
   const formRef = useRef<HTMLDivElement>(null);
   const previousMode = useRef(isSignUp);
 
@@ -21,8 +30,17 @@ const AuthPage = () => {
         <div ref={formRef} className={`relative min-w-0 w-full md:w-1/2 ${isSignUp ? "md:ml-auto" : "md:mr-auto"}`}>
           <div className="flex min-h-full items-center justify-center p-3 sm:p-6 md:p-8 xl:p-12">
             <div className="w-full min-w-0">
-              <div hidden={isSignUp} inert={isSignUp} data-auth-active={!isSignUp}><LoginForm setIsSignUp={setIsSignUp} /></div>
-              <div hidden={!isSignUp} inert={!isSignUp} data-auth-active={isSignUp}><SignupForm setIsSignUp={setIsSignUp} /></div>
+              <div hidden={isSignUp} inert={isSignUp} data-auth-active={!isSignUp}>
+                <LoginForm key={registeredIdentifier || resetState?.identifier || "login"} setIsSignUp={setIsSignUp}
+                  initialIdentifier={registeredIdentifier || resetState?.identifier}
+                  notice={registeredIdentifier ? "Account created. Sign in with your new password." : resetState?.passwordReset ? "Password updated. Sign in with your new password." : undefined} />
+              </div>
+              <div hidden={!isSignUp} inert={!isSignUp} data-auth-active={isSignUp}>
+                <SignupForm setIsSignUp={setIsSignUp} onRegistered={(username) => {
+                  setRegisteredIdentifier(username);
+                  setIsSignUp(false);
+                }} />
+              </div>
             </div>
           </div>
         </div>

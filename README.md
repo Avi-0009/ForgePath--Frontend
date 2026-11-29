@@ -71,7 +71,7 @@ For a direct API URL, configure the backend's `CORS_ORIGINS` for the exact front
 | `npm run dev` | Start the HTTPS development server on port `5173`. |
 | `npm run build` | Type-check and create optimized assets. |
 | `npm run lint` | Run ESLint across TypeScript and React files. |
-| `npm test` | Run profile, protected-route, session, and privacy regression tests. |
+| `npm test` | Run auth form, profile, protected-route, session, and privacy regression tests. |
 | `npm run preview` | Preview the production build. |
 
 Run all frontend checks before handing off changes:
@@ -88,7 +88,8 @@ Public-only routes redirect authenticated users into the application. Every othe
 
 | Route | Purpose |
 | --- | --- |
-| `/auth` | Signup and login. |
+| `/auth` | Login; `?mode=signup` opens signup directly and survives refresh. |
+| `/signup` | Redirect to `/auth?mode=signup`. |
 | `/forgot-password` | Password reset and OTP flow. |
 | `/` | Authenticated dashboard. |
 | `/repositories` | Reopen saved project sessions, reconnect folders, preview snapshots, and activate projects. |

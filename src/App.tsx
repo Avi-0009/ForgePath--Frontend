@@ -55,6 +55,7 @@ const App = () => (
   <Routes>
     <Route element={<PublicOnlyRoute />}>
       <Route path="/auth" element={<AuthPage />} />
+      <Route path="/signup" element={<Navigate to="/auth?mode=signup" replace />} />
       <Route
         path="/forgot-password"
         element={<ForgotPasswordPage />}
