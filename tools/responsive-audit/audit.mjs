@@ -64,19 +64,32 @@ const axe = async () => {
   }));
   if (violations.length) throw new Error(JSON.stringify(violations));
 };
-const focusIs = async (locator) => assert.ok(await locator.evaluate((element) => document.activeElement === element), 'Expected focus target is not focused');
+const focusIs = async (locator) => {
+  await locator.and(page.locator(':focus')).waitFor({
+    state: 'attached',
+    timeout: 3000,
+  });
+
+  assert.ok(
+    await locator.evaluate(
+      (element) => document.activeElement === element
+    ),
+    'Expected focus target is not focused'
+  );
+};
 const focusIn = async (locator) => assert.ok(await locator.evaluate((element) => element.contains(document.activeElement)), 'Focus escaped modal');
 let runRequests = 0;
-page.on('request', (request) => { if (request.method() === 'POST' && /\/projects\/[^/]+\/tests\/run\/?$/.test(new URL(request.url()).pathname)) runRequests++; });
-// Block accidental execution, even if the app has a regression.
-await page.route('**/projects/*/tests/run*', async (route) => {
-  if (route.request().method() === 'POST') await route.abort(); else await route.continue();
+const isExecution = (request) => request.method() === 'POST' && /\/projects\/[^/]+\/tests\/(?:run|jobs)\/?$/.test(new URL(request.url()).pathname);
+page.on('request', (request) => { if (isExecution(request)) runRequests++; });
+// Block accidental execution or queue submission, including query strings.
+await page.route(/\/projects\/[^/]+\/tests\/(?:run|jobs)\/?(?:\?.*)?$/, async (route) => {
+  if (isExecution(route.request())) await route.abort(); else await route.continue();
 });
 
 try {
   await go('/auth', false);
   await check('mobile auth: one labelled login form', async () => {
-    assert.equal(await page.getByLabel('Username or Email', { exact: true }).count(), 1);
+    assert.equal(await page.getByLabel('Username or email', { exact: true }).count(), 1);
     const activeForm = page.locator('[data-auth-active="true"]');
 
     assert.equal(
@@ -94,7 +107,7 @@ try {
     await focusIs(page.getByLabel('Full name', { exact: true }));
     await reflow();
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await focusIs(page.getByLabel('Username or Email', { exact: true }));
+    await focusIs(page.getByLabel('Username or email', { exact: true }));
   });
   for (const size of sizes) {
     await page.setViewportSize(size);
@@ -103,7 +116,7 @@ try {
   await page.setViewportSize(sizes[1]);
   await page.goto(new URL('/forgot-password', base).href);
   await check('forgot password email label and reflow', async () => {
-    assert.equal(await page.getByLabel('Email Address', { exact: true }).count(), 1);
+    assert.equal(await page.getByLabel('Email address', { exact: true }).count(), 1);
     await reflow(); await axe();
   });
   await page.goto(new URL('/auth', base).href);
@@ -161,14 +174,39 @@ try {
   });
   await go('/test-lab');
   await page.setViewportSize({ width: 320, height: 420 });
-  const run = page.getByRole('button', { name: 'Run tests', exact: true });
+  const run = page.locator('#forgepath-run-tests');
   await run.waitFor({ timeout: 10000 });
   try { await page.waitForFunction(() => !document.querySelector('#forgepath-run-tests')?.disabled, undefined, { timeout: 8000 }); } catch { /* no ready project */ }
   if (!(await run.isEnabled())) skip('Test Lab approval focus and cancel', 'No ready project / runner unavailable. Select a sample project and repeat manually.');
   else await check('Test Lab approval: safe focus, contained Tab, Escape, no execution', async () => {
+    const queue = page.getByRole('checkbox', { name: /Run in the persistent worker queue/ });
+    assert.equal(await queue.isChecked(), true);
+    assert.equal((await run.innerText()).trim(), 'Queue tests');
+    page.on('response', (response) => {
+      const path = new URL(response.url()).pathname;
+
+      if (path.endsWith('/snapshot')) {
+        console.log('Snapshot API status:', response.status());
+      }
+    });
+
     await run.click();
-    const modal = page.getByRole('alertdialog', { name: 'Authorize test execution?' });
-    await modal.waitFor({ timeout: 15000 });
+
+    const modal = page.getByRole('alertdialog', {
+      name: 'Authorize test execution?'
+    });
+
+    try {
+      await modal.waitFor({ timeout: 15000 });
+    } catch (error) {
+      console.log('Run button:', await run.innerText());
+
+      await cli.question(
+        'Inspect the Test Lab browser for errors, then press Enter: '
+      );
+
+      throw error;
+    }
     await focusIs(modal.getByRole('button', { name: 'Cancel', exact: true }));
     for (let i = 0; i < 6; i++) { await page.keyboard.press('Tab'); await focusIn(modal); }
     await page.keyboard.press('Shift+Tab'); await focusIn(modal);
@@ -178,6 +216,14 @@ try {
     await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
     await modal.waitFor({ state: 'detached' });
     assert.equal(runRequests, 0, 'Unexpected execution request');
+    await queue.uncheck();
+    assert.equal((await run.innerText()).trim(), 'Run tests');
+    await run.click(); await modal.waitFor();
+    await focusIs(modal.getByRole('button', { name: 'Cancel', exact: true }));
+    await page.keyboard.press('Escape'); await modal.waitFor({ state: 'detached' });
+    await page.waitForTimeout(100); await focusIs(run);
+    await queue.check();
+    assert.equal(runRequests, 0, 'Unexpected execution or queue submission');
   });
   await check('no test execution POST sent by this audit', async () => assert.equal(runRequests, 0));
 } finally {
