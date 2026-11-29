@@ -267,13 +267,13 @@ FastAPI services, migrations, storage rules, and security tests live in `ForgePa
 
 ## Test Lab
 
-The optional **Save to the persistent queue** preview saves approved snapshot
-jobs in PostgreSQL and displays account-owned, paginated history with automatic
-refresh and queued-job cancellation. It requires backend migration `d40f7b1a920e`.
-Queue execution, durable output and running-job cancellation await the dedicated
-worker stage; this release does not consume queued jobs. Submission retries from
-the same approval reuse its request ID. Leave the preview unchecked to use the
-existing synchronous local execution path.
+Test Lab defaults to the persistent worker queue. Approved snapshot jobs are
+stored in PostgreSQL and appear in account-owned, paginated history with
+automatic refresh. The dedicated worker executes them, stores bounded output,
+and accepts cancellation during a run. Backend migration `6f17a8c2d904` and
+the worker process are required. Submission retries from the same approval
+reuse its request ID. Clear the queue option only for local backend development
+with Docker available to the FastAPI process.
 
 The standard Compose API container cannot run the synchronous Docker adapter.
 For that adapter, run FastAPI locally with Docker available and build the sandbox
@@ -286,8 +286,9 @@ images documented in the backend README.
 - Display execution status, exit code, stdout and stderr.
 - Maintain account-specific execution result visibility.
 
-Execution requires the backend Docker sandbox environment.
-Hosted sandbox execution is not yet supported.
+Execution requires the backend Docker sandbox images and a running worker.
+See the backend README for local and opt-in Compose worker commands and the
+Docker socket trust boundary.
 
 ## Responsive UI and accessibility
 

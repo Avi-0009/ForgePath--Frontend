@@ -45,6 +45,7 @@ const Output = ({ text, label }: { text: string; label: string }) => (
 
 const TestLabPage = () => {
   const token = useAuthStore((state) => state.token);
+  const accountId = useAuthStore((state) => state.user?.id);
   const [projects, setProjects] = useState<ActivatedProject[]>([]);
   const [projectId, setProjectId] = useState("");
   const [runner, setRunner] = useState<TestRunner>("pytest");
@@ -61,7 +62,7 @@ const TestLabPage = () => {
   const [error, setError] = useState("");
   const [detailError, setDetailError] = useState("");
   const [reload, setReload] = useState(0);
-  const [queueMode, setQueueMode] = useState(false);
+  const [queueMode, setQueueMode] = useState(true);
   const [jobsRevision, setJobsRevision] = useState(0);
   const [queueMessage, setQueueMessage] = useState("");
   const submitting = useRef(false);
@@ -163,7 +164,7 @@ const TestLabPage = () => {
         const job = await submitProjectTestJob(token, approved.projectId, approved.requestId,
           approved.snapshot.snapshot_id, approved.runner, approved.timeout);
         if (!approved.isCurrent()) return;
-        setQueueMessage(`Job ${job.id}: ${job.status}. Worker execution will be connected in the next stage.`);
+        setQueueMessage(`Job ${job.id} submitted. Follow its current status and results in project test history.`);
         setJobsRevision((value) => value + 1);
         return;
       }
@@ -207,7 +208,7 @@ const TestLabPage = () => {
 
         <div className="flex gap-3 rounded-callout border border-status-amber-line bg-status-amber-bg p-4 text-xs text-status-amber">
           <ShieldAlert size={18} className="shrink-0"/>
-          <p><strong>Execution requires consent.</strong> Tests execute the approved saved snapshot in a disposable backend sandbox with no network access. Only included source files and available runtime dependencies can be used. Save a new snapshot if your local files have changed.</p>
+          <p><strong>Execution requires consent.</strong> Tests execute the approved saved snapshot in a disposable offline sandbox. Only included source files and available runtime dependencies can be used. Save a new snapshot if your local files have changed.</p>
         </div>
 
         {error && <div role="alert" className="rounded-lg border border-status-amber-line bg-status-amber-bg p-3 text-xs text-status-amber">{error}</div>}
@@ -237,7 +238,7 @@ const TestLabPage = () => {
                 </label>
               </div>
               <p id="test-timeout-hint" className="text-2xs text-app-muted">Enter a whole number between 1 and 600 seconds. The backend runs a predefined test command. Missing dependencies are not downloaded automatically.</p>
-              <label className="flex items-start gap-2 text-xs text-app-muted"><input type="checkbox" checked={queueMode} disabled={busy} onChange={(event) => setQueueMode(event.target.checked)} />Save to the persistent queue (preview; worker execution is not available yet)</label>
+              <label className="flex items-start gap-2 text-xs text-app-muted"><input type="checkbox" checked={queueMode} disabled={busy} onChange={(event) => setQueueMode(event.target.checked)} />Run in the persistent worker queue (recommended). Clear only for local backend development with Docker installed.</label>
               <button id="forgepath-run-tests" type="button" onClick={() => void prepareRun()} disabled={!token || !selectedProject || busy || loading || !validTimeout(timeout)} className="btn btn-primary disabled:opacity-50">
                 {preparing || running ? <LoaderCircle size={15} className="animate-spin"/> : <Play size={15}/>}{running ? "Submitting..." : preparing ? "Checking snapshot..." : queueMode ? "Queue tests" : "Run tests"}
               </button>
@@ -268,7 +269,7 @@ const TestLabPage = () => {
         </div>
 
         {queueMessage && <p role="status" className="break-all text-xs text-app-muted">{queueMessage}</p>}
-        {token && projectId && <ProjectTestJobsPanel key={projectId} token={token} projectId={projectId} revision={jobsRevision} />}
+        {token && projectId && <ProjectTestJobsPanel key={`${accountId}:${projectId}`} token={token} projectId={projectId} revision={jobsRevision} />}
 
         <section className={panel}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-app-line p-4 sm:p-5">
@@ -287,7 +288,7 @@ const TestLabPage = () => {
 
         {confirm && <NativeModal alert labelledBy="test-consent-title" describedBy="test-consent-description" onCancel={() => setConfirm(null)} returnFocusId="forgepath-run-tests">
           <h2 id="test-consent-title" className="text-sm font-bold">Authorize test execution?</h2>
-          {confirm.queued && <p className="mt-2 text-xs text-status-amber">This saves a queued approval only. A worker is required to execute it in a later release.</p>}
+          {confirm.queued && <p className="mt-2 text-xs text-status-amber">This saves an approval for the separate Test Lab worker. Results will appear in project test history.</p>}
           {confirm.queued && error && <p role="alert" className="mt-2 text-xs text-status-amber">{error} Retry this approval to reuse the same request ID.</p>}
           <p id="test-consent-description" className="mt-3 text-xs leading-relaxed text-app-muted">Run <strong className="text-app-text">{confirm.runner}</strong> on <strong className="break-all text-app-text">{confirm.projectName}</strong> with a test timeout of {confirm.timeout} seconds. Only this saved snapshot will be executed.</p>
           <p className="mt-3 break-all font-mono text-micro text-app-dim">Snapshot: {confirm.snapshot.snapshot_id}</p>

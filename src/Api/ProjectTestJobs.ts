@@ -12,6 +12,14 @@ export type ProjectTestJob = {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  cancel_requested_at: string | null;
+  exit_code: number | null;
+  duration_ms: number | null;
+  stdout: string | null;
+  stderr: string | null;
+  stdout_truncated: boolean;
+  stderr_truncated: boolean;
+  error_message: string | null;
 };
 
 const base = (projectId: string) => `projects/${encodeURIComponent(projectId)}/tests/jobs`;
