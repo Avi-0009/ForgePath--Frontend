@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
+import ky from "ky";
+import ts from "typescript";
+
+const captured = [];
+globalThis.jobTestClient = ky.create({
+  prefix: "https://forgepath.invalid/api/v1",
+  retry: 0,
+  fetch: async (request) => {
+    captured.push({ url: new URL(request.url), method: request.method,
+      authorization: request.headers.get("Authorization"),
+      body: request.method === "POST" && request.headers.get("Content-Type")?.includes("json") ? await request.json() : null });
+    return new Response(JSON.stringify({ id: "saved-job", status: "queued" }), { headers: { "Content-Type": "application/json" } });
+  },
+});
+const sourceRoot = new URL("../src/Api/", import.meta.url).href;
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (context.parentURL?.startsWith(sourceRoot) && ["./Auth", "./AuthenticatedRequest"].includes(specifier)) {
+      return { url: `${sourceRoot}${specifier.slice(2)}.ts`, shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url === `${sourceRoot}Auth.ts`) return { format: "module", shortCircuit: true, source: "export const apiClient = globalThis.jobTestClient;" };
+    if (url === `${sourceRoot}AuthenticatedRequest.ts`) return { format: "module", shortCircuit: true, source: 'export const requestWithTokenRefresh = (token, operation) => operation("current-token");' };
+    if (url === `${sourceRoot}ProjectTestJobs.ts`) return {
+      format: "module", shortCircuit: true,
+      source: ts.transpileModule(readFileSync(new URL(url), "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText,
+    };
+    return nextLoad(url, context);
+  },
+});
+const { submitProjectTestJob, listProjectTestJobs, cancelProjectTestJob } = await import("../src/Api/ProjectTestJobs.ts");
+
+test("queued approval preserves the request ID across retries and sends the approved snapshot", async () => {
+  captured.length = 0;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await submitProjectTestJob("old-token", "project/one?x=#", "same-request", "approved-snapshot", "pytest", 120);
+  }
+  assert.equal(captured[0].url.pathname, "/api/v1/projects/project%2Fone%3Fx%3D%23/tests/jobs");
+  assert.equal(captured[0].url.search, "");
+  assert.deepEqual(captured[0].body, { request_id: "same-request", expected_snapshot_id: "approved-snapshot", runner: "pytest", timeout_seconds: 120, approval: "run" });
+  assert.deepEqual(captured[1].body, captured[0].body);
+  assert.equal(captured[0].authorization, "Bearer current-token");
+});
+
+test("job history uses bounded pagination without sending an execution request", async () => {
+  captured.length = 0;
+  await listProjectTestJobs("token", "project", 25);
+  assert.equal(captured[0].method, "GET");
+  assert.equal(captured[0].url.searchParams.get("offset"), "25");
+  assert.equal(captured[0].url.searchParams.get("limit"), "25");
+});
+
+test("queued cancellation encodes both project and job identifiers", async () => {
+  captured.length = 0;
+  await cancelProjectTestJob("token", "p/q", "j?/#");
+  assert.equal(captured[0].url.pathname, "/api/v1/projects/p%2Fq/tests/jobs/j%3F%2F%23/cancel");
+  assert.equal(captured[0].method, "POST");
+  assert.equal(captured[0].url.search, "");
+});

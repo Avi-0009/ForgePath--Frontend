@@ -1,5 +1,7 @@
 import NativeModal from "../components/accessibility/NativeModal";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { submitProjectTestJob } from "../Api/ProjectTestJobs";
+import ProjectTestJobsPanel from "../components/engineering/ProjectTestJobsPanel";
 import { Link } from "react-router-dom";
 import {
   Beaker, CheckCircle2, Clock3, ExternalLink,
@@ -22,6 +24,8 @@ const nameFromPath = (path: string) => path.replaceAll("\\", "/").split("/").fil
 const validTimeout = (timeout: number) => Number.isInteger(timeout) && timeout >= 1 && timeout <= 600;
 
 type TestApproval = {
+  requestId: string;
+  queued: boolean;
   projectId: string;
   projectName: string;
   snapshot: ProjectTestSnapshot;
@@ -57,6 +61,10 @@ const TestLabPage = () => {
   const [error, setError] = useState("");
   const [detailError, setDetailError] = useState("");
   const [reload, setReload] = useState(0);
+  const [queueMode, setQueueMode] = useState(false);
+  const [jobsRevision, setJobsRevision] = useState(0);
+  const [queueMessage, setQueueMessage] = useState("");
+  const submitting = useRef(false);
   const selectedProject = projects.find((project) => project.id === projectId);
   const busy = preparing || running || confirm !== null;
 
@@ -132,7 +140,7 @@ const TestLabPage = () => {
       if (snapshot.project_id !== project.id || !snapshot.snapshot_id) {
         throw new Error("The project snapshot could not be verified.");
       }
-      setConfirm({ projectId: project.id, projectName: project.name, snapshot, runner, timeout, isCurrent });
+      setConfirm({ requestId: crypto.randomUUID(), queued: queueMode, projectId: project.id, projectName: project.name, snapshot, runner, timeout, isCurrent });
     } catch (cause) {
       const message = await projectTestError(cause);
       if (isCurrent()) setError(message);
@@ -143,12 +151,22 @@ const TestLabPage = () => {
 
   const runTests = async () => {
     if (!token || !confirm || running || preparing || !confirm.isCurrent()) return;
+    if (submitting.current) return;
+    submitting.current = true;
     const approved = confirm;
     setConfirm(null);
     setRunning(true);
     setError("");
     setExecution(null);
     try {
+      if (approved.queued) {
+        const job = await submitProjectTestJob(token, approved.projectId, approved.requestId,
+          approved.snapshot.snapshot_id, approved.runner, approved.timeout);
+        if (!approved.isCurrent()) return;
+        setQueueMessage(`Job ${job.id}: ${job.status}. Worker execution will be connected in the next stage.`);
+        setJobsRevision((value) => value + 1);
+        return;
+      }
       const result = await executeProjectTests(
         token, approved.projectId, approved.snapshot.snapshot_id,
         approved.runner, approved.timeout,
@@ -160,8 +178,13 @@ const TestLabPage = () => {
       setExecution({ ...result, projectName: approved.projectName });
     } catch (cause) {
       const message = await projectTestError(cause);
-      if (approved.isCurrent()) setError(message);
+      if (approved.isCurrent()) {
+        setError(message);
+        // Reuse the same approval ID when retrying an uncertain submission.
+        if (approved.queued) setConfirm(approved);
+      }
     } finally {
+      submitting.current = false;
       if (approved.isCurrent()) setRunning(false);
     }
   };
@@ -197,7 +220,7 @@ const TestLabPage = () => {
             </div>
             <div className="space-y-4 p-4 sm:p-5">
               <label className="block text-xs font-semibold">Project
-                <select value={projectId} onChange={(e) => { setProjectId(e.target.value); setExecution(null); setError(""); }} disabled={busy || loading} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text">
+                <select value={projectId} onChange={(e) => { setProjectId(e.target.value); setExecution(null); setError(""); setQueueMessage(""); }} disabled={busy || loading} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text">
                   {!projects.length && <option value="">No ready projects</option>}
                   {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
                 </select>
@@ -214,8 +237,9 @@ const TestLabPage = () => {
                 </label>
               </div>
               <p id="test-timeout-hint" className="text-2xs text-app-muted">Enter a whole number between 1 and 600 seconds. The backend runs a predefined test command. Missing dependencies are not downloaded automatically.</p>
+              <label className="flex items-start gap-2 text-xs text-app-muted"><input type="checkbox" checked={queueMode} disabled={busy} onChange={(event) => setQueueMode(event.target.checked)} />Save to the persistent queue (preview; worker execution is not available yet)</label>
               <button id="forgepath-run-tests" type="button" onClick={() => void prepareRun()} disabled={!token || !selectedProject || busy || loading || !validTimeout(timeout)} className="btn btn-primary disabled:opacity-50">
-                {preparing || running ? <LoaderCircle size={15} className="animate-spin"/> : <Play size={15}/>}{running ? "Executing tests..." : preparing ? "Checking snapshot..." : "Run tests"}
+                {preparing || running ? <LoaderCircle size={15} className="animate-spin"/> : <Play size={15}/>}{running ? "Submitting..." : preparing ? "Checking snapshot..." : queueMode ? "Queue tests" : "Run tests"}
               </button>
             </div>
           </section>
@@ -243,6 +267,9 @@ const TestLabPage = () => {
           </aside>
         </div>
 
+        {queueMessage && <p role="status" className="break-all text-xs text-app-muted">{queueMessage}</p>}
+        {token && projectId && <ProjectTestJobsPanel key={projectId} token={token} projectId={projectId} revision={jobsRevision} />}
+
         <section className={panel}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-app-line p-4 sm:p-5">
             <div><h2 className="text-[13px] font-bold">Execution results</h2><p className="mt-1 text-2xs text-app-muted">{execution ? "Latest manually executed suite" : running ? "Test execution in progress" : "Selected workflow checkpoint"}</p></div>
@@ -260,10 +287,12 @@ const TestLabPage = () => {
 
         {confirm && <NativeModal alert labelledBy="test-consent-title" describedBy="test-consent-description" onCancel={() => setConfirm(null)} returnFocusId="forgepath-run-tests">
           <h2 id="test-consent-title" className="text-sm font-bold">Authorize test execution?</h2>
+          {confirm.queued && <p className="mt-2 text-xs text-status-amber">This saves a queued approval only. A worker is required to execute it in a later release.</p>}
+          {confirm.queued && error && <p role="alert" className="mt-2 text-xs text-status-amber">{error} Retry this approval to reuse the same request ID.</p>}
           <p id="test-consent-description" className="mt-3 text-xs leading-relaxed text-app-muted">Run <strong className="text-app-text">{confirm.runner}</strong> on <strong className="break-all text-app-text">{confirm.projectName}</strong> with a test timeout of {confirm.timeout} seconds. Only this saved snapshot will be executed.</p>
           <p className="mt-3 break-all font-mono text-micro text-app-dim">Snapshot: {confirm.snapshot.snapshot_id}</p>
           <p className="mt-2 text-2xs text-app-muted">{confirm.snapshot.file_count} files · {confirm.snapshot.total_bytes.toLocaleString()} bytes · offline sandbox</p>
-          <div className="mt-5 flex flex-wrap justify-end gap-2"><button type="button" data-safe-focus className="btn" onClick={() => setConfirm(null)}>Cancel</button><button type="button" className="btn btn-primary" onClick={() => void runTests()}><Play size={14}/>Authorize and run</button></div>
+          <div className="mt-5 flex flex-wrap justify-end gap-2"><button type="button" data-safe-focus className="btn" onClick={() => setConfirm(null)}>Cancel</button><button type="button" className="btn btn-primary" onClick={() => void runTests()}><Play size={14}/>{confirm.queued ? "Approve and queue" : "Authorize and run"}</button></div>
         </NativeModal>}
       </div>
     </div>
