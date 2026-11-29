@@ -108,6 +108,7 @@ const InvestigationPage = () => {
   const activeProjectId = useActiveProjectId();
   const [projects, setProjects] = useState<ActivatedProject[]>([]);
   const [sources, setSources] = useState<SourceFile[]>([]);
+  const [sourceSnapshotId, setSourceSnapshotId] = useState("");
   const [sourceRoot, setSourceRoot] = useState("");
   const [fileKey, setFileKey] = useState("");
   const [fileSearch, setFileSearch] = useState("");
@@ -164,6 +165,7 @@ const InvestigationPage = () => {
         const result = await withAuthentication(token, (accessToken) =>
           GetProjectInvestigationFiles(accessToken, sourceRoot));
         if (cancelled) return;
+        setSourceSnapshotId(result.snapshot_id);
         setSources(result.files.map((path) => ({
           key: `${sourceRoot}:${path}`,
           relativePath: path,
@@ -171,6 +173,7 @@ const InvestigationPage = () => {
         })));
       } catch (cause) {
         if (cancelled) return;
+        setSourceSnapshotId("");
         setSources([]);
         setError(await getErrorMessage(cause, "Could not load snapshot files"));
       }
@@ -220,6 +223,7 @@ const InvestigationPage = () => {
   const handleSourceChange = (root: string) => {
     setSourceRoot(root);
     setSources([]);
+    setSourceSnapshotId("");
     setFileKey("");
     setFileSearch("");
     resetReview();
@@ -234,13 +238,14 @@ const InvestigationPage = () => {
     setLoadingSources(true);
     setError(null);
     setSources([]);
+    setSourceSnapshotId("");
     setFileKey("");
     resetReview();
     setReloadKey((value) => value + 1);
   };
 
   const startReview = async () => {
-    if (!token || !sourceRoot || !selectedFile || reviewing) return;
+    if (!token || !sourceRoot || !sourceSnapshotId || !selectedFile || reviewing) return;
 
     setReviewing(true);
     setError(null);
@@ -251,6 +256,7 @@ const InvestigationPage = () => {
         InvestigateProjectFile(accessToken, sourceRoot, {
           relative_path: selectedFile.relativePath,
           review_mode: reviewMode,
+          expected_snapshot_id: sourceSnapshotId,
         }),
       );
       setReview(result);
@@ -467,7 +473,7 @@ const InvestigationPage = () => {
               <button
                 type="button"
                 onClick={startReview}
-                disabled={!token || !selectedFile || reviewing}
+                disabled={!token || !sourceSnapshotId || !selectedFile || reviewing}
                 className="btn btn-primary disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {reviewing ? (

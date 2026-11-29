@@ -28,6 +28,7 @@ const {
   canAskConversationQuestion,
   canAuthorizeConversationRun,
   conversationCostLabel,
+  hasUsableConversationContext,
   isSemanticRetrievalAvailable,
   shouldReloadConversation,
 } = await import("../src/components/investigation/conversationFlow.ts");
@@ -72,6 +73,14 @@ test("authorization requires current nonempty source context", () => {
   assert.equal(canAuthorizeConversationRun(preview({ context_status: "empty" }), thread()), false);
   assert.equal(canAuthorizeConversationRun(preview({ revision: 1 }), thread()), false);
   assert.equal(canAuthorizeConversationRun(preview({ snapshot_id: "old" }), thread()), false);
+});
+
+test("a nonempty preview from an older compatible backend remains usable", () => {
+  const compatiblePreview = preview({ context_status: undefined });
+  assert.equal(hasUsableConversationContext(compatiblePreview), true);
+  assert.equal(canAuthorizeConversationRun(compatiblePreview, thread()), true);
+  assert.equal(hasUsableConversationContext(preview({ selected_files: [] })), false);
+  assert.equal(hasUsableConversationContext(preview({ context_status: "empty" })), false);
 });
 
 test("semantic retrieval is offered only for the previewed indexed snapshot", () => {
@@ -122,4 +131,11 @@ test("the investigation page exposes one persistent conversation workflow", () =
   assert.match(panel, /Ask ForgePath/);
   assert.match(panel, /Authorize codebase investigation/);
   assert.match(panel, /Semantic retrieval is unavailable/);
+});
+
+test("file investigation sends the snapshot loaded with its source list", () => {
+  const page = readFileSync(new URL("../src/pages/InvestigationPage.tsx", import.meta.url), "utf8");
+  assert.match(page, /setSourceSnapshotId\(result\.snapshot_id\)/);
+  assert.match(page, /expected_snapshot_id: sourceSnapshotId/);
+  assert.match(page, /!sourceSnapshotId \|\| !selectedFile/);
 });

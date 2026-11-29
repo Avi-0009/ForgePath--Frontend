@@ -24,6 +24,7 @@ import {
   canAskConversationQuestion,
   canAuthorizeConversationRun,
   conversationCostLabel,
+  hasUsableConversationContext,
   isSemanticRetrievalAvailable,
   shouldReloadConversation,
 } from "./conversationFlow";
@@ -177,7 +178,7 @@ const ProjectConversationPanel = ({ token, projectId, projectName }: Props) => {
         token, projectId, target.id, question.trim(), maxFiles, target.revision,
       );
       if (version !== draftGeneration.current) return;
-      if (result.context_status !== "ready" || result.selected_files.length === 0) {
+      if (!hasUsableConversationContext(result)) {
         setError("The current snapshot has no usable source context for this question.");
         return;
       }

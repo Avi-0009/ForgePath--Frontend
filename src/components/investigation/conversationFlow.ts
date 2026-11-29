@@ -21,10 +21,14 @@ export const canAuthorizeConversationRun = (
   preview: ProjectConversationPreview | null,
   thread: ProjectConversationThread | null,
 ): boolean => Boolean(
-  preview && thread && !thread.stale && preview.context_status === "ready" &&
+  preview && thread && !thread.stale && preview.context_status !== "empty" &&
   preview.selected_files.length > 0 && preview.revision === thread.revision &&
   preview.snapshot_id === thread.snapshot_id,
 );
+
+export const hasUsableConversationContext = (
+  preview: ProjectConversationPreview,
+): boolean => preview.context_status !== "empty" && preview.selected_files.length > 0;
 
 export const conversationCostLabel = (
   useSemanticIndex: boolean,

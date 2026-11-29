@@ -69,7 +69,12 @@ export const GetProjectInvestigationFiles = (
 export const InvestigateProjectFile = (
   token: string,
   projectId: string,
-  data: { relative_path: string; review_mode: CodeReviewFileRequest["review_mode"] },
+  data: {
+    relative_path: string;
+    review_mode: CodeReviewFileRequest["review_mode"];
+    expected_snapshot_id: string;
+    task_description?: string;
+  },
 ) => requestWithTokenRefresh(token, (accessToken) =>
   apiClient.post(`projects/${encodeURIComponent(projectId)}/investigation`, {
     headers: { Authorization: `Bearer ${accessToken}` },
