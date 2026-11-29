@@ -44,6 +44,8 @@ export interface ProjectConversationPreview {
   context_chars: number;
   estimated_tokens: number;
   selection_method: string;
+  fallback_used: boolean;
+  context_status: "ready" | "empty";
   prior_turns: number;
   ai_calls: 0;
   semantic_preview_note: string;

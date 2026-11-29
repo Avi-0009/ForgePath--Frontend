@@ -147,6 +147,8 @@ export interface ContextInvestigationPreview {
   context_chars: number;
   estimated_tokens: number;
   selection_method: string;
+  fallback_used: boolean;
+  context_status: "ready" | "empty";
   semantic_preview_note: string;
   ai_calls: 0;
 }

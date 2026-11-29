@@ -13,7 +13,7 @@ Built with React 19, TypeScript, Vite 8, Tailwind CSS 4, Zustand, Ky, and React 
 - User-owned project activation and snapshot status.
 - Persistent previous-project library with account-scoped session reopening.
 - Initial review progress and finding-to-task promotion.
-- Code search, reference checks, semantic indexing, investigations, and conversations.
+- Code search, reference checks, semantic indexing, and persistent evidence-backed codebase conversations with explicit paid-operation authorization.
 - Snapshot-pinned task plans and patch proposals.
 - Explicit decisions with verified `.diff` downloads and confirmed browser-local application.
 - Current-snapshot tasks separated from historical records.
@@ -96,7 +96,7 @@ Public-only routes redirect authenticated users into the application. Every othe
 | `/tasks` | Current tasks, history, plans, proposals, exports. |
 | `/runs` | Agent workflow history. |
 | `/intel` | Code Intelligence and semantic indexing. |
-| `/investigation` | Findings and context-aware investigation. |
+| `/investigation` | Persistent codebase conversation, source-context preview, verified evidence, and focused file review. |
 | `/patch-review` | Patch review workspace. |
 | `/test-lab` | Test execution for supported local workflows. |
 | `/approvals` | Agent approval checkpoints. |
