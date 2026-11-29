@@ -51,7 +51,7 @@ const ProjectConversationPanel = ({ token, projectId, projectName }: Props) => {
   const [list, setList] = useState<ProjectConversationList | null>(null);
   const [thread, setThread] = useState<ProjectConversationThread | null>(null);
   const [question, setQuestion] = useState("");
-  const [maxFiles, setMaxFiles] = useState(6);
+  const [maxFiles, setMaxFiles] = useState(10);
   const [semantic, setSemantic] = useState(false);
   const [semanticStatus, setSemanticStatus] = useState<SemanticIndexStatus | null>(null);
   const [preview, setPreview] = useState<ProjectConversationPreview | null>(null);
@@ -133,6 +133,9 @@ const ProjectConversationPanel = ({ token, projectId, projectName }: Props) => {
       return created;
     } catch (cause) {
       setError(await explainError(cause));
+      if (cause instanceof HTTPError && shouldReloadConversation(cause.response.status)) {
+        setReloadKey((value) => value + 1);
+      }
       return null;
     }
   };
@@ -185,7 +188,13 @@ const ProjectConversationPanel = ({ token, projectId, projectName }: Props) => {
       setPreview(result);
       setShowAuthorization(true);
     } catch (cause) {
-      if (version === draftGeneration.current) setError(await explainError(cause));
+      if (version === draftGeneration.current) {
+        setError(await explainError(cause));
+        if (cause instanceof HTTPError && shouldReloadConversation(cause.response.status)) {
+          try { await reloadCurrentConversation(target.id); }
+          catch { setReloadKey((value) => value + 1); }
+        }
+      }
     } finally {
       setWorking(null);
     }
@@ -211,7 +220,7 @@ const ProjectConversationPanel = ({ token, projectId, projectName }: Props) => {
     try {
       const result = await RunProjectConversation(
         token, projectId, activeThread.id, question.trim(), maxFiles,
-        activeThread.revision, preview.snapshot_id, semantic,
+        activeThread.revision, preview.snapshot_id, semantic && semanticReady,
       );
       if (version !== draftGeneration.current) return;
       const updatedThread = appendConversationTurn(activeThread, result.turn, result.revision);
@@ -267,7 +276,7 @@ const ProjectConversationPanel = ({ token, projectId, projectName }: Props) => {
 
   const latestTurn = thread?.turns.at(-1);
   const semanticReady = isSemanticRetrievalAvailable(semanticStatus, preview);
-  const canAsk = canAskConversationQuestion(question, working, thread);
+  const canAsk = Boolean(list) && canAskConversationQuestion(question, working, thread);
   const canRetryRun = Boolean(error && canAuthorizeConversationRun(preview, thread));
   const needsNewThread = Boolean(thread?.stale || (thread && thread.revision >= 20));
 
@@ -345,9 +354,12 @@ const ProjectConversationPanel = ({ token, projectId, projectName }: Props) => {
                   <p className="text-micro font-bold uppercase tracking-eyebrow text-app-dim">AI-generated explanation</p>
                   <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-app-text">{turn.report.summary}</p>
                   <p className="mt-3 text-2xs text-app-dim">
-                    {turn.report.selected_files.length} retrieved files - {turn.report.completion_calls} AI completion
-                    {turn.report.embedding_query_calls > 0 ? " - 1 authorized embedding query" : ""}
+                    {turn.report.selected_files.length} retrieved files - {turn.report.completion_calls} AI completion{turn.report.completion_calls === 1 ? "" : "s"}
+                    {turn.report.embedding_query_calls > 0 ? " - 1 authorized embedding retrieval attempt" : ""}
                   </p>
+                  {turn.report.semantic_warning && (
+                    <p role="status" className="mt-2 text-xs text-status-amber">{turn.report.semantic_warning}</p>
+                  )}
                   <details className="mt-3 rounded-md border border-app-line p-2 text-xs">
                     <summary className="cursor-pointer font-semibold">
                       Files actually supplied to the model ({turn.report.context_files.length})
@@ -454,6 +466,12 @@ const ProjectConversationPanel = ({ token, projectId, projectName }: Props) => {
           </div>
         )}
 
+        {working === "run" && (
+          <p role="status" className="flex items-center gap-2 text-xs text-app-muted">
+            <Loader2 size={14} className="animate-spin" />Investigating verified source excerpts. The selected model may take several minutes.
+          </p>
+        )}
+
         {working === "load" && (
           <p role="status" className="flex items-center gap-2 text-xs text-app-muted">
             <Loader2 size={14} className="animate-spin" />Loading saved conversations...
@@ -486,7 +504,7 @@ const ProjectConversationPanel = ({ token, projectId, projectName }: Props) => {
           <h2 id="investigation-consent-title" className="font-manrope text-lg font-bold text-app-text">Authorize codebase investigation</h2>
           <p id="investigation-consent-description" className="mt-3 text-xs leading-relaxed text-app-muted">
             ForgePath will send excerpts from {preview.selected_files.length} selected files to your configured AI provider.
-            This uses {conversationCostLabel(semantic && semanticReady)}.
+            This authorizes {conversationCostLabel(semantic && semanticReady)}. A second completion is used only if the first response is malformed.
           </p>
           <details className="mt-4 rounded-lg border border-app-line p-3 text-xs">
             <summary className="cursor-pointer font-semibold">Review selected source context</summary>
@@ -507,7 +525,7 @@ const ProjectConversationPanel = ({ token, projectId, projectName }: Props) => {
                 className="mt-0.5 accent-app-accent" />
               <span>
                 Include semantic vector matches
-                <span className="mt-1 block text-2xs text-app-muted">Adds one paid embedding query against this snapshot's existing semantic index.</span>
+                <span className="mt-1 block text-2xs text-app-muted">Adds one query to the configured embedding provider (separate from your chat provider). If unavailable, local verified context is used.</span>
               </span>
             </label>
           ) : (

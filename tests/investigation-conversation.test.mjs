@@ -73,6 +73,8 @@ test("authorization requires current nonempty source context", () => {
   assert.equal(canAuthorizeConversationRun(preview({ context_status: "empty" }), thread()), false);
   assert.equal(canAuthorizeConversationRun(preview({ revision: 1 }), thread()), false);
   assert.equal(canAuthorizeConversationRun(preview({ snapshot_id: "old" }), thread()), false);
+  assert.equal(canAuthorizeConversationRun(preview({ project_id: "other" }), thread()), false);
+  assert.equal(canAuthorizeConversationRun(preview({ conversation_id: "other" }), thread()), false);
 });
 
 test("a nonempty preview from an older compatible backend remains usable", () => {
@@ -94,7 +96,7 @@ test("semantic retrieval is offered only for the previewed indexed snapshot", ()
     { status: "ready", snapshot_id: "newer-snapshot" }, preview(),
   ), false);
   assert.equal(isSemanticRetrievalAvailable(null, preview()), false);
-  assert.equal(conversationCostLabel(false), "1 AI completion");
+  assert.equal(conversationCostLabel(false), "up to 2 AI completions");
   assert.match(conversationCostLabel(true), /embedding query/);
 });
 

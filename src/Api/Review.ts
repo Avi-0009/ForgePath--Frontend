@@ -183,6 +183,7 @@ export interface ContextInvestigationReport extends Omit<
   completion_calls: number;
   embedding_query_calls: number;
   semantic_index_used: boolean;
+  semantic_warning?: string | null;
 }
 
 export const PreviewContextInvestigation = (

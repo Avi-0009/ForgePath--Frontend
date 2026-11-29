@@ -23,7 +23,8 @@ export const canAuthorizeConversationRun = (
 ): boolean => Boolean(
   preview && thread && !thread.stale && preview.context_status !== "empty" &&
   preview.selected_files.length > 0 && preview.revision === thread.revision &&
-  preview.snapshot_id === thread.snapshot_id,
+  preview.snapshot_id === thread.snapshot_id &&
+  preview.project_id === thread.project_id && preview.conversation_id === thread.id,
 );
 
 export const hasUsableConversationContext = (
@@ -33,8 +34,8 @@ export const hasUsableConversationContext = (
 export const conversationCostLabel = (
   useSemanticIndex: boolean,
 ): string => useSemanticIndex
-  ? "1 AI completion and 1 embedding query"
-  : "1 AI completion";
+  ? "up to 2 AI completions and 1 embedding query"
+  : "up to 2 AI completions";
 
 export const isSemanticRetrievalAvailable = (
   status: SemanticState | null,

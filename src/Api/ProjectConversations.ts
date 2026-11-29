@@ -116,6 +116,6 @@ export const RunProjectConversation = (
       expected_snapshot_id: snapshotId,
       use_semantic_index: useSemanticIndex,
     },
-    timeout: 270_000,
+    timeout: 300_000,
   }).json<ProjectConversationRunResult>(),
 );
