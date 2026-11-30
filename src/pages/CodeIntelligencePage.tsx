@@ -421,11 +421,11 @@ const CodeIntelligencePage = () => {
                   <p className="text-xs font-bold">Project semantic index</p>
                   <p className="mt-1 text-2xs text-app-muted">
                     {semanticStatus?.status === "ready"
-                      ? `Indexed snapshot ready · ${semanticStatus.embedding_model}`
+                      ? "Indexed snapshot ready · ForgePath AI"
                       : semanticStatus?.status === "disabled"
-                        ? (semanticStatus.message ?? "Embedding provider is disabled on the backend.")
+                        ? "ForgePath AI semantic indexing is currently unavailable."
                         : semanticStatus?.status === "reindex_required"
-                          ? "This snapshot has an index from an incompatible embedding model. Confirm re-indexing to use NVIDIA semantic retrieval."
+                          ? "This snapshot has an index from an incompatible embedding model. Confirm re-indexing to use ForgePath AI semantic retrieval."
                         : "This snapshot has not been semantically indexed."}
                   </p>
                   {(semanticStatus?.status === "not_indexed" || semanticStatus?.status === "reindex_required") &&
@@ -439,13 +439,15 @@ const CodeIntelligencePage = () => {
                       {semanticBusy
                         ? "Checking indexing size..."
                         : semanticStatus.status === "reindex_required"
-                          ? "Preview NVIDIA re-indexing"
+                          ? "Preview semantic re-indexing"
                           : "Preview embedding cost and size"}
                     </button>
                   )}
                   {semanticJob?.project_id === selectedSource && (
                     <div className="mt-3 rounded-lg border border-app-line bg-app-panel3 p-3 text-2xs" role="status" aria-live="polite">
-                      <p className="font-semibold">{semanticJob.message}</p>
+                      <p className="font-semibold">{semanticJob.message === "NVIDIA embedding credential was rejected. Check backend configuration."
+                          ? "ForgePath AI service is unavailable. Contact support."
+                          : semanticJob.message}</p>
                       <p className="mt-1 text-app-muted">
                         {semanticJob.files_done} / {semanticJob.total_files} files processed
                         {" · "}{semanticJob.chunks_embedded} chunks embedded
@@ -465,7 +467,7 @@ const CodeIntelligencePage = () => {
                     <div className="mt-3 rounded-lg border border-status-amber-line bg-status-amber-bg p-3 text-2xs text-status-amber">
                       <p>
                         {semanticPreview.file_count} files · {semanticPreview.estimated_chunks} estimated chunks
-                        · model: {semanticPreview.embedding_model}
+                        · ForgePath AI
                       </p>
                       <p className="mt-1">
                         Embedding these chunks sends source excerpts to the configured provider and may incur charges.

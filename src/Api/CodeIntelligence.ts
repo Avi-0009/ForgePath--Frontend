@@ -262,6 +262,10 @@ export const getCodeIntelligenceError = async (
       return "The requested Code Intelligence endpoint was not found.";
     }
 
+    if (status === 424) {
+      return "ForgePath AI service is currently unavailable.";
+    }
+
     if (status === 502) {
       return "The embedding provider could not process this search.";
     }

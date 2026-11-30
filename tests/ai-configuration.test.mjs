@@ -20,14 +20,14 @@ test("personal AI settings expose all four BYOK providers", () => {
 });
 
 
-test("platform mode is explicitly NVIDIA and never exposes a key", () => {
+test("platform mode uses ForgePath AI branding and never exposes a key", () => {
   const page = readFileSync(
     new URL("../src/pages/SettingsPage.tsx", import.meta.url),
     "utf8",
   );
 
-  assert.match(page, /ForgePath NVIDIA/);
-  assert.match(page, /Nemotron 3 Ultra/);
+  assert.match(page, /ForgePath AI/);
+  assert.doesNotMatch(page, /ForgePath NVIDIA/);
   assert.match(page, /browser\s+never receives the provider API key/);
   assert.doesNotMatch(page, /NVIDIA_API_KEY/);
 });

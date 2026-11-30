@@ -367,11 +367,11 @@ const SettingsPage = () => {
                         aria-hidden="true"
                       />
                       <strong className="mt-3 block text-xs">
-                        ForgePath NVIDIA
+                        ForgePath AI
                       </strong>
                       <p className="mt-1 text-2xs leading-relaxed text-app-muted">
-                        Use Nemotron 3 Ultra with the NVIDIA API key configured
-                        securely on the ForgePath backend.
+                        Use ForgePath's managed AI service for code analysis,
+                        investigation and engineering workflows.
                       </p>
                       <span className="mt-3 block text-micro text-app-accent">
                         {mode === "platform"
@@ -425,8 +425,8 @@ const SettingsPage = () => {
                             Server-managed provider
                           </h3>
                           <p className="mt-2 text-2xs leading-relaxed text-app-muted">
-                            ForgePath will use the backend's NVIDIA
-                            credential. The browser
+                            ForgePath uses securely managed AI
+                            credentials. The browser
                             never receives the provider API key.
                           </p>
                           <p className="mt-3 text-2xs text-status-amber">
