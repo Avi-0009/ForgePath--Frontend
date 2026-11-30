@@ -25,6 +25,7 @@ import { useAuthStore } from "../store/useAuthStore";
 import { useActiveProjectId } from "../store/useActiveProjectId";
 import ActiveProjectReview from "../components/reviews/ActiveProjectReview";
 import ProjectConversationPanel from "../components/investigation/ProjectConversationPanel";
+import { apiErrorDetail } from "../utils/apiError";
 
 type Severity = ReviewFinding["severity"];
 type SeverityFilter = "all" | Severity;
@@ -73,20 +74,8 @@ const getErrorMessage = async (
       return "Access to this source file is not permitted.";
     }
 
-    try {
-      const payload: unknown = await error.response.clone().json();
-
-      if (
-        typeof payload === "object" &&
-        payload !== null &&
-        "detail" in payload &&
-        typeof payload.detail === "string"
-      ) {
-        return payload.detail;
-      }
-    } catch {
-      // Keep the fallback message.
-    }
+    const detail = apiErrorDetail(error.data);
+    if (detail) return detail;
 
     if (error.response.status === 502) {
       return "The AI provider returned an invalid response or failed to complete this review. No unsupported findings were accepted.";

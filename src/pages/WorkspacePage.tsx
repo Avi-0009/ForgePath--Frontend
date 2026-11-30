@@ -12,19 +12,14 @@ import type { ReviewFinding } from "../Api/Review";
 
 import WorkspaceSidebar from "../components/workspace/WorkspaceSidebar";
 import WorkspaceMainContent from "../components/workspace/WorkspaceMainContent";
+import { apiErrorDetail } from "../utils/apiError";
 
 // HELPERS
 
 const getErrorMessage = async (error: unknown, fallback: string): Promise<string> => {
   if (error instanceof HTTPError) {
-    try {
-      const errorData = await error.response.clone().json() as { detail?: unknown; message?: unknown };
-      const detail = errorData.detail ?? errorData.message;
-      if (typeof detail === "string") return detail;
-      if (detail) return JSON.stringify(detail);
-    } catch {
-      // Ignore
-    }
+    const detail = apiErrorDetail(error.data);
+    if (detail) return detail;
     return `${fallback} (${error.response.status})`;
   }
   return error instanceof Error ? error.message : fallback;

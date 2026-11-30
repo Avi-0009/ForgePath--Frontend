@@ -1,18 +1,26 @@
 import { HTTPError } from "ky";
 
-export const getApiError = async (error: unknown, defaultMessage: string = "An unexpected error occurred"): Promise<string> => {
-    if(error instanceof HTTPError){
-        try {
-            const errorData = await error.response.json();
-            return errorData.detail || defaultMessage
-        } catch {
-            return defaultMessage
-        }
-    }
+export const apiErrorDetail = (payload: unknown): string | null => {
+  if (!payload || typeof payload !== "object") return null;
+  const record = payload as Record<string, unknown>;
 
-    if(error instanceof Error){
-        return error.message
-    }
+  for (const key of ["detail", "message"] as const) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
 
-    return defaultMessage
-}
+  return null;
+};
+
+export const getApiError = async (
+  error: unknown,
+  defaultMessage = "An unexpected error occurred",
+): Promise<string> => {
+  if (error instanceof HTTPError) {
+    // Ky v2 consumes the response body and stores the parsed value in `data`.
+    const detail = apiErrorDetail(error.data);
+    return detail ?? defaultMessage;
+  }
+
+  return error instanceof Error ? error.message : defaultMessage;
+};

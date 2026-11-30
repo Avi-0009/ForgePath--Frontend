@@ -2,6 +2,7 @@ import { HTTPError } from "ky";
 
 import { apiClient, type UserResponse } from "./Auth";
 import { requestWithTokenRefresh } from "./AuthenticatedRequest";
+import { apiErrorDetail } from "../utils/apiError";
 
 type ProfileUpdate = {
   full_name: string;
@@ -21,8 +22,10 @@ export const updateProfile = async (
     );
   } catch (error) {
     if (error instanceof HTTPError) {
-      const payload = await error.response.clone().json<{ detail?: string }>().catch(() => null);
-      throw new Error(payload?.detail || "Could not update your profile.", { cause: error });
+      throw new Error(
+        apiErrorDetail(error.data) ?? "Could not update your profile.",
+        { cause: error },
+      );
     }
     throw error;
   }

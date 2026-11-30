@@ -18,6 +18,7 @@ import {
   getProjectSemanticIndexStatus,
   type SemanticIndexStatus,
 } from "../../Api/CodeIntelligence";
+import { getApiError } from "../../utils/apiError";
 import NativeModal from "../accessibility/NativeModal";
 import {
   appendConversationTurn,
@@ -37,12 +38,10 @@ type Props = {
 
 const explainError = async (error: unknown): Promise<string> => {
   if (error instanceof HTTPError) {
-    try {
-      const data: unknown = await error.response.clone().json();
-      if (data && typeof data === "object" && "detail" in data &&
-          typeof data.detail === "string") return data.detail;
-    } catch { /* use status below */ }
-    return `Conversation request failed (HTTP ${error.response.status}).`;
+    return getApiError(
+      error,
+      `Conversation request failed (HTTP ${error.response.status}).`,
+    );
   }
   return error instanceof Error ? error.message : "Conversation request failed.";
 };

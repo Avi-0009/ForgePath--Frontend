@@ -3,6 +3,7 @@ import { HTTPError } from "ky";
 import { apiClient } from "./Auth";
 import { requestWithTokenRefresh } from "./AuthenticatedRequest";
 import type { FileNode } from "./Workspace";
+import { apiErrorDetail } from "../utils/apiError";
 
 export interface CodebaseSource {
   name: string;
@@ -274,17 +275,8 @@ export const getCodeIntelligenceError = async (
       return "Code Intelligence is not configured on the backend.";
     }
 
-    try {
-      const body = (await error.response.clone().json()) as {
-        detail?: unknown;
-      };
-
-      if (typeof body.detail === "string") {
-        return body.detail;
-      }
-    } catch {
-      // Keep the HTTP status fallback.
-    }
+    const detail = apiErrorDetail(error.data);
+    if (detail) return detail;
 
     return `Request failed (${status}).`;
   }
