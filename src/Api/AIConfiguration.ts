@@ -1,7 +1,7 @@
 import { apiClient } from "./Auth";
 import { requestWithTokenRefresh } from "./AuthenticatedRequest";
 
-export type AIProvider = "nvidia" | "openai" | "huggingface";
+export type AIProvider = "nvidia" | "openai" | "anthropic" | "huggingface";
 
 export interface AIConfiguration {
   provider: AIProvider | null;

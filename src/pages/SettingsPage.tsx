@@ -38,14 +38,16 @@ const tabs = [
 
 const providers = [
   { value: "nvidia", label: "NVIDIA" },
-  { value: "huggingface", label: "Hugging Face" },
   { value: "openai", label: "OpenAI" },
+  { value: "anthropic", label: "Anthropic" },
+  { value: "huggingface", label: "Hugging Face" },
 ] as const;
 
 const availableModels: Record<string, { id: string; label: string }[]> = {
   nvidia: [{ id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra" }],
-  huggingface: [{ id: "Qwen/Qwen3-Coder-Next", label: "Qwen3 Coder Next" }],
   openai: [{ id: "gpt-6-luna", label: "GPT-6 Luna" }],
+  anthropic: [{ id: "claude-sonnet-4-5", label: "Claude Sonnet" }],
+  huggingface: [{ id: "Qwen/Qwen3-Coder-Next", label: "Qwen3 Coder Next" }],
 };
 
 const panel =
@@ -250,8 +252,8 @@ const SettingsPage = () => {
           />
           <div className="text-xs leading-relaxed text-status-blue">
             <strong>Backend-controlled settings.</strong>{" "}
-            Personal API keys are encrypted on the server. Only NVIDIA,
-            OpenAI, and Hugging Face are currently connected.
+            Personal API keys are encrypted on the server. NVIDIA, OpenAI,
+            Anthropic, and Hugging Face personal credentials are supported.
           </div>
         </div>
 
@@ -365,10 +367,10 @@ const SettingsPage = () => {
                         aria-hidden="true"
                       />
                       <strong className="mt-3 block text-xs">
-                        ForgePath AI
+                        ForgePath NVIDIA
                       </strong>
                       <p className="mt-1 text-2xs leading-relaxed text-app-muted">
-                        Use the model and API key configured
+                        Use Nemotron 3 Ultra with the NVIDIA API key configured
                         securely on the ForgePath backend.
                       </p>
                       <span className="mt-3 block text-micro text-app-accent">
@@ -423,8 +425,8 @@ const SettingsPage = () => {
                             Server-managed provider
                           </h3>
                           <p className="mt-2 text-2xs leading-relaxed text-app-muted">
-                            ForgePath will use the backend's
-                            configured credentials. The browser
+                            ForgePath will use the backend's NVIDIA
+                            credential. The browser
                             never receives the provider API key.
                           </p>
                           <p className="mt-3 text-2xs text-status-amber">

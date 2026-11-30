@@ -147,11 +147,12 @@ Settings supports:
 
 - NVIDIA
 - OpenAI
+- Anthropic
 - Hugging Face
 
 The backend encrypts saved keys. The UI receives only provider/model metadata and `has_api_key`. Changing providers requires a new key. Connection testing requires confirmation because it sends a small request that may be billable.
 
-Selecting ForgePath AI while a personal key exists asks for confirmation and removes the personal configuration, ensuring the displayed mode matches backend runtime behavior.
+Selecting ForgePath NVIDIA while a personal key exists asks for confirmation and removes the personal configuration, ensuring the displayed mode matches backend runtime behavior. The server-managed NVIDIA key is never returned to the browser.
 
 ## Project structure
 

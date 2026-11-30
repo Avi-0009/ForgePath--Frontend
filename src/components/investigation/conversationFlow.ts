@@ -4,7 +4,12 @@ import type {
   ProjectConversationTurn,
 } from "../../Api/ProjectConversations";
 
-export type ConversationSemanticStatus = "disabled" | "not_indexed" | "ready" | "unknown";
+export type ConversationSemanticStatus =
+  | "disabled"
+  | "not_indexed"
+  | "reindex_required"
+  | "ready"
+  | "unknown";
 
 type SemanticState = {
   status: ConversationSemanticStatus;

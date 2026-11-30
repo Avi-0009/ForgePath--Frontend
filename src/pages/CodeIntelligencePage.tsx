@@ -424,9 +424,11 @@ const CodeIntelligencePage = () => {
                       ? `Indexed snapshot ready · ${semanticStatus.embedding_model}`
                       : semanticStatus?.status === "disabled"
                         ? (semanticStatus.message ?? "Embedding provider is disabled on the backend.")
+                        : semanticStatus?.status === "reindex_required"
+                          ? "This snapshot has an index from an incompatible embedding model. Confirm re-indexing to use NVIDIA semantic retrieval."
                         : "This snapshot has not been semantically indexed."}
                   </p>
-                  {semanticStatus?.status === "not_indexed" &&
+                  {(semanticStatus?.status === "not_indexed" || semanticStatus?.status === "reindex_required") &&
                     semanticJob?.status !== "queued" && semanticJob?.status !== "running" && (
                     <button
                       type="button"
@@ -434,7 +436,11 @@ const CodeIntelligencePage = () => {
                       disabled={semanticBusy}
                       className="btn mt-3"
                     >
-                      {semanticBusy ? "Checking indexing size..." : "Preview embedding cost and size"}
+                      {semanticBusy
+                        ? "Checking indexing size..."
+                        : semanticStatus.status === "reindex_required"
+                          ? "Preview NVIDIA re-indexing"
+                          : "Preview embedding cost and size"}
                     </button>
                   )}
                   {semanticJob?.project_id === selectedSource && (

@@ -140,7 +140,7 @@ export const getProjectReferenceReport = (
   );
 
 export type SemanticIndexStatus = {
-  status: "disabled" | "not_indexed" | "ready";
+  status: "disabled" | "not_indexed" | "reindex_required" | "ready";
   snapshot_id: string;
   file_count: number;
   estimated_chunks: number | null;

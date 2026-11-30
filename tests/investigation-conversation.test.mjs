@@ -93,6 +93,9 @@ test("semantic retrieval is offered only for the previewed indexed snapshot", ()
     { status: "not_indexed", snapshot_id: "snapshot-one" }, preview(),
   ), false);
   assert.equal(isSemanticRetrievalAvailable(
+    { status: "reindex_required", snapshot_id: "snapshot-one" }, preview(),
+  ), false);
+  assert.equal(isSemanticRetrievalAvailable(
     { status: "ready", snapshot_id: "newer-snapshot" }, preview(),
   ), false);
   assert.equal(isSemanticRetrievalAvailable(null, preview()), false);
