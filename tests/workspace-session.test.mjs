@@ -52,7 +52,7 @@ sessionStorage.setItem("forgepath-workspace", JSON.stringify({ state: { patchRes
 
 const { useAuthStore } = await import("../src/store/useAuthStore.ts");
 const { useWorkspaceStore, createWorkspaceRequestGuard } = await import("../src/store/useWorkspaceStore.ts");
-const { getActiveProjectId, setActiveProjectId } = await import("../src/store/useActiveProjectId.ts");
+const { getActiveProjectId, setActiveProjectId, getRememberedProjectId, getRestoreLastProject, setRestoreLastProject, forgetDeletedProject } = await import("../src/store/useActiveProjectId.ts");
 const { createAccountQueryClient } = await import("../src/store/accountQueryClient.ts");
 const { filterSavedFoldersForUser } = await import("../src/components/repositories/SavedFolderAccess.ts");
 const alice = { id: "alice", name: "Alice", username: "alice", email: "alice@example.test" };
@@ -337,4 +337,34 @@ test("failed session restoration cannot clear a newer login", async () => {
     useAuthStore.getState().isAuthenticated,
     true,
   );
+});
+
+test("active project is cleared on logout and remembered ID does not activate it by default", () => {
+  setRestoreLastProject(alice.id, false);
+  setRestoreLastProject(bob.id, false);
+  useAuthStore.getState().login(alice, "token-a");
+  setActiveProjectId(alice.id, "project-startup");
+  useAuthStore.getState().logout();
+  assert.equal(getActiveProjectId(alice.id), null);
+  assert.equal(getRememberedProjectId(alice.id), "project-startup");
+  assert.equal(getRestoreLastProject(alice.id), false);
+  setRestoreLastProject(alice.id, true);
+  assert.equal(getRestoreLastProject(alice.id), true);
+  assert.equal(getRestoreLastProject(bob.id), false);
+  useAuthStore.getState().login(alice, "new-token");
+  assert.equal(getActiveProjectId(alice.id), null);
+  forgetDeletedProject(alice.id, "project-startup");
+  assert.equal(getRememberedProjectId(alice.id), null);
+  setRestoreLastProject(alice.id, false);
+});
+
+test("deleting one project leaves another active project and remembered ID intact", () => {
+  useAuthStore.getState().login(alice, "token-a");
+  setActiveProjectId(alice.id, "keep-project");
+  forgetDeletedProject(alice.id, "other-project");
+  assert.equal(getActiveProjectId(alice.id), "keep-project");
+  assert.equal(getRememberedProjectId(alice.id), "keep-project");
+  forgetDeletedProject(alice.id, "keep-project");
+  assert.equal(getActiveProjectId(alice.id), null);
+  assert.equal(getRememberedProjectId(alice.id), null);
 });

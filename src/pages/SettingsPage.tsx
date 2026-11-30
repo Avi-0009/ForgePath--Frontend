@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import {
   deleteAIConfiguration,
   getAIConfiguration,
@@ -7,6 +8,7 @@ import {
   type AIProvider,
 } from "../Api/AIConfiguration";
 import { useAuthStore } from "../store/useAuthStore";
+import { setRestoreLastProject, useRestoreLastProject } from "../store/useActiveProjectId";
 import {
   Activity,
   AlertTriangle,
@@ -104,6 +106,17 @@ const SettingsPage = () => {
   const [isBusy, setIsBusy] = useState(false);
   const [message, setMessage] = useState("");
   const token = useAuthStore((state) => state.token);
+  const userId = useAuthStore((state) => state.user?.id);
+  const restoreLastProject = useRestoreLastProject();
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash !== "#workspace-startup" || activeTab !== "general") return;
+    const frame = requestAnimationFrame(() => {
+      document.getElementById("workspace-startup")?.scrollIntoView({ block: "nearest" });
+      document.getElementById("restore-last-project")?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hash, activeTab]);
 
   useEffect(() => {
     if (!token) return;
@@ -293,11 +306,19 @@ const SettingsPage = () => {
                     description="Current local-development workspace."
                     value="Personal workspace"
                   />
-                  <Field
-                    label="Default repository"
-                    description="The active project is selected from your private project list."
-                    value="Project-scoped"
-                  />
+                  <div id="workspace-startup" className="flex items-center justify-between gap-4 border-b border-app-line-faint py-4">
+                    <div className="min-w-0">
+                      <label htmlFor="restore-last-project" className="text-xs font-semibold text-app-text">Restore last active project</label>
+                      <p id="restore-last-project-description" className="mt-1 text-2xs text-app-muted">Off by default. When enabled, reopen your last available project on startup in this browser. This does not start AI reviews.</p>
+                    </div>
+                    <button id="restore-last-project" type="button" role="switch"
+                      aria-checked={restoreLastProject} aria-describedby="restore-last-project-description"
+                      aria-label="Restore last active project" disabled={!userId}
+                      className={`btn shrink-0 ${restoreLastProject ? "text-app-accent" : ""}`}
+                      onClick={() => { if (userId) setRestoreLastProject(userId, !restoreLastProject); }}>
+                      {restoreLastProject ? "On" : "Off"}
+                    </button>
+                  </div>
                   <Field
                     label="Task creation"
                     description="Tasks can be created from findings in the current project snapshot review."

@@ -140,7 +140,7 @@ const InvestigationPage = () => {
         setProjects(ready);
         setSourceRoot((current) => ready.some((item) => item.id === current)
           ? current
-          : (ready.find((item) => item.id === activeProjectId)?.id ?? ready[0]?.id ?? ""));
+          : (ready.find((item) => item.id === activeProjectId)?.id ?? ""));
         setError(null);
       } catch (cause) {
         if (cancelled) return;

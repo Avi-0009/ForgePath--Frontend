@@ -6,6 +6,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { HTTPError } from "ky";
+import { getProjectTestSnapshot } from "../../Api/Engineering";
 import {
   createProjectReviewTask,
   getProjectReviewTasks,
@@ -132,13 +133,13 @@ const ActiveProjectReview = ({ detailed = false }: Props) => {
 
     const refresh = async () => {
       try {
-        const result = await getLatestProjectReview(
-          token,
-          projectId,
-        );
+        const [result, snapshot] = await Promise.all([
+          getLatestProjectReview(token, projectId),
+          getProjectTestSnapshot(token, projectId),
+        ]);
 
         if (!cancelled) {
-          setReview(result);
+          setReview(result?.snapshot_id === snapshot.snapshot_id ? result : null);
           setErrorData(null);
         }
       } catch (cause) {
@@ -354,10 +355,10 @@ const ActiveProjectReview = ({ detailed = false }: Props) => {
         </p>
       )}
 
-      {(review?.status === "interrupted" || review?.status === "failed") && (
+      {(!loading && !error && !review || review?.status === "interrupted" || review?.status === "failed") && (
         <button type="button" className="btn mt-3 text-xs" disabled={retrying}
           onClick={() => void retryReview()}>
-          {retrying ? "Starting review…" : "Retry review (AI charges may apply)"}
+          {retrying ? "Starting review…" : "Start review of current snapshot (AI charges may apply)"}
         </button>
       )}
 

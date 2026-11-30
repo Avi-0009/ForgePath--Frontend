@@ -4,8 +4,10 @@ import { X } from "lucide-react";
 import Sidebar from "../components/layout/Sidebar";
 import AppHeader from "../components/layout/AppHeader";
 import NativeModal from "../components/accessibility/NativeModal";
+import { useRestoreProjectOnStartup } from "../components/repositories/useRestoreProjectOnStartup";
 
 const AppLayout = () => {
+  useRestoreProjectOnStartup();
   const location = useLocation();
   const [sidebarOpenPath, setSidebarOpenPath] = useState<string | null>(null);
   const isSidebarOpen = sidebarOpenPath === location.pathname;

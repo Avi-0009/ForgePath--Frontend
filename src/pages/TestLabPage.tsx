@@ -15,7 +15,7 @@ import {
   type TestRunner, type ProjectTestSnapshot, type ProjectTestExecutionResult,
 } from "../Api/Engineering";
 import { useAuthStore } from "../store/useAuthStore";
-import { getActiveProjectId } from "../store/useActiveProjectId";
+import { useActiveProjectId } from "../store/useActiveProjectId";
 import { createWorkspaceRequestGuard } from "../store/useWorkspaceStore";
 
 const panel = "min-w-0 overflow-hidden rounded-panel border border-app-line bg-app-panel shadow-panel";
@@ -46,6 +46,7 @@ const Output = ({ text, label }: { text: string; label: string }) => (
 const TestLabPage = () => {
   const token = useAuthStore((state) => state.token);
   const accountId = useAuthStore((state) => state.user?.id);
+  const activeId = useActiveProjectId();
   const [projects, setProjects] = useState<ActivatedProject[]>([]);
   const [projectId, setProjectId] = useState("");
   const [runner, setRunner] = useState<TestRunner>("pytest");
@@ -79,10 +80,9 @@ const TestLabPage = () => {
         if (!allowed()) return;
         if (projectResult.status === "fulfilled") {
           const ready = projectResult.value.items.filter((project) => project.status === "ready");
-          const activeId = getActiveProjectId(useAuthStore.getState().user?.id);
           setProjects(ready);
           setProjectId((current) => ready.some((project) => project.id === current)
-            ? current : (ready.find((project) => project.id === activeId)?.id ?? ready[0]?.id ?? ""));
+            ? current : (ready.find((project) => project.id === activeId)?.id ?? ""));
         } else {
           setProjects([]);
           setProjectId("");
@@ -105,7 +105,7 @@ const TestLabPage = () => {
       })
       .finally(() => { if (allowed()) setLoading(false); });
     return () => { active = false; };
-  }, [token, reload]);
+  }, [token, reload, activeId]);
 
   useEffect(() => {
     if (!token || !selectedId) return;
@@ -222,7 +222,7 @@ const TestLabPage = () => {
             <div className="space-y-4 p-4 sm:p-5">
               <label className="block text-xs font-semibold">Project
                 <select value={projectId} onChange={(e) => { setProjectId(e.target.value); setExecution(null); setError(""); setQueueMessage(""); }} disabled={busy || loading} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text">
-                  {!projects.length && <option value="">No ready projects</option>}
+                  <option value="">{projects.length ? "Choose a project" : "No ready projects"}</option>
                   {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
                 </select>
               </label>

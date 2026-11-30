@@ -58,7 +58,7 @@ const RepositoriesPage = () => {
         setSelectedRoot((current) =>
           result.some((source) => source.workspaceRoot === current)
             ? current
-            : (result[0]?.workspaceRoot ?? ""),
+            : "",
         );
       } catch (cause) {
         if (!cancelled) {

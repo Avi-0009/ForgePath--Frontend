@@ -28,7 +28,11 @@ test("reverse proxy applies security headers and bounded upload settings", () =>
 
 test("reverse proxy supports SPA navigation and long AI requests", () => {
   assert.match(nginx, /try_files \$uri \$uri\/ \/index\.html/);
-  assert.match(nginx, /proxy_pass http:\/\/backend:8000/);
+  assert.match(nginx, /proxy_pass http:\/\/forgepath_api;/);
+  assert.match(nginx, /upstream forgepath_api\s*\{/);
+  assert.match(nginx, /zone forgepath_api 64k;/);
+  assert.match(nginx, /resolver 127\.0\.0\.11 valid=5s ipv6=off;/);
+  assert.match(nginx, /server backend:8000 resolve;/);
   assert.match(nginx, /proxy_read_timeout 300s/);
   assert.match(nginx, /proxy_send_timeout 300s/);
 });

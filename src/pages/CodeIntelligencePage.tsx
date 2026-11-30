@@ -164,7 +164,7 @@ const CodeIntelligencePage = () => {
           )
             ? current
             : (availableSources.find((source) => source.workspaceRoot === activeProjectId)
-                ?.workspaceRoot ?? availableSources[0]?.workspaceRoot ?? ""),
+                ?.workspaceRoot ?? ""),
         );
         setSourceError(null);
       } catch (error) {
@@ -400,13 +400,7 @@ const CodeIntelligencePage = () => {
                     }
                     className="w-full min-w-0 rounded-lg border border-app-line bg-app-bg px-3 py-2.5 text-xs text-app-text outline-none focus-visible:border-app-accent disabled:opacity-50"
                   >
-                    {sources.length === 0 && (
-                      <option value="">
-                        {loadingSources
-                          ? "Loading codebases..."
-                          : "No configured codebases"}
-                      </option>
-                    )}
+                    <option value="">{loadingSources ? "Loading codebases..." : sources.length ? "Choose a codebase" : "No configured codebases"}</option>
 
                     {sources.map((source) => (
                       <option

@@ -1,3 +1,4 @@
+import { HTTPError } from "ky";
 import { apiClient } from "./Auth";
 import { requestWithTokenRefresh } from "./AuthenticatedRequest";
 
@@ -113,3 +114,44 @@ export const getLatestProjectReview = (token: string, projectId: string) =>
       headers: headers(accessToken),
     }).json<ProjectReview | null>(),
   );
+
+export type SnapshotAvailability = "checking" | "ready" | "missing" | "unavailable";
+
+export const deleteProject = (token: string, projectId: string) =>
+  requestWithTokenRefresh(token, async (accessToken) => {
+    await apiClient.delete(`projects/${encodeURIComponent(projectId)}`, {
+      headers: headers(accessToken), timeout: 120_000,
+    });
+  });
+
+export const projectErrorDetail = async (
+  cause: unknown,
+  fallback: string,
+): Promise<string> => {
+  if (cause instanceof HTTPError) {
+    const body = cause.data;
+
+    if (
+      body &&
+      typeof body === "object" &&
+      "detail" in body &&
+      typeof body.detail === "string"
+    ) {
+      return body.detail;
+    }
+  }
+
+  return fallback;
+};
+
+export const checkSnapshotAvailability = async (token: string, projectId: string): Promise<SnapshotAvailability> => {
+  try {
+    await requestWithTokenRefresh(token, (accessToken) =>
+      apiClient.get(`projects/${encodeURIComponent(projectId)}/snapshot`, { headers: headers(accessToken) }).json());
+    return "ready";
+  } catch (cause) {
+    if (cause instanceof HTTPError && cause.response.status === 404 &&
+      await projectErrorDetail(cause, "") === "Project snapshot not found") return "missing";
+    return "unavailable";
+  }
+};

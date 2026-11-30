@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import NativeModal from "../accessibility/NativeModal";
+import { createWorkspaceRequestGuard } from "../../store/useWorkspaceStore";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -14,6 +17,10 @@ import {
 import { useAuthStore } from "../../store/useAuthStore";
 import {
   createProject,
+  checkSnapshotAvailability,
+  deleteProject,
+  projectErrorDetail,
+  type SnapshotAvailability,
   getProject,
   getLatestProjectReview,
   startProjectReview,
@@ -31,7 +38,7 @@ import {
   saveFolder,
   type SavedFolderAccess,
 } from "./SavedFolderAccess";
-import { setActiveProjectId, useActiveProjectId } from "../../store/useActiveProjectId";
+import { forgetDeletedProject, getActiveProjectId, setActiveProjectId, useActiveProjectId, useRestoreLastProject } from "../../store/useActiveProjectId";
 import { getProjectTestSnapshot } from "../../Api/Engineering";
 
 type BrowserWithPicker = Window & {
@@ -220,6 +227,15 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
   const token = useAuthStore((state) => state.token);
   const userId = useAuthStore((state) => state.user?.id);
   const activeProjectId = useActiveProjectId();
+  const restoreLastProject = useRestoreLastProject();
+  const [availability, setAvailability] = useState<Record<string, SnapshotAvailability>>({});
+  const [availabilityRevision, setAvailabilityRevision] = useState(0);
+  const [recoveryProjectId, setRecoveryProjectId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ActivatedProject | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const deletingRef = useRef(false);
+  const [activeSnapshotId, setActiveSnapshotId] = useState<string | null>(null);
   const [locations, setLocations] = useState<FolderLocation[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [selectedFile, setSelectedFile] = useState("");
@@ -242,7 +258,8 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
   const review =
     token &&
     activeProject &&
-    loadedReview?.project_id === activeProject.id
+    loadedReview?.project_id === activeProject.id &&
+    loadedReview.snapshot_id === activeSnapshotId
       ? loadedReview
       : null;
 
@@ -365,7 +382,27 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
     return () => {
       mounted = false;
     };
-  }, [token, userId, refreshSignal]);
+  }, [token, userId, refreshSignal, availabilityRevision]);
+
+  useEffect(() => {
+    if (!token || !ownedProjectsData) return;
+    let cancelled = false;
+    const guard = createWorkspaceRequestGuard();
+    const projects = ownedProjectsData.items;
+    void (async () => {
+      await Promise.resolve();
+      if (cancelled || !guard()) return;
+      setAvailability(Object.fromEntries(projects.map((project) => [project.id, "checking"] as const)));
+      for (let start = 0; start < projects.length; start += 6) {
+        if (cancelled || !guard()) return;
+        const results = await Promise.all(projects.slice(start, start + 6).map(async (project) =>
+          [project.id, await checkSnapshotAvailability(token, project.id)] as const));
+        if (cancelled || !guard()) return;
+        setAvailability((previous) => ({ ...previous, ...Object.fromEntries(results) }));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [token, ownedProjectsData, availabilityRevision, refreshSignal]);
 
   useEffect(() => {
     if (!token || !userId) {
@@ -378,14 +415,27 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
 
     let mounted = true;
 
-    void getProject(token, savedId).then((project) => {
-      if (mounted) setActiveProject(project);
-    }).catch(() => {
-      if (mounted) {
-        setActiveProjectId(userId, null);
-        setActiveProject(null);
+    const guard = createWorkspaceRequestGuard();
+    void (async () => {
+      try {
+        const project = await getProject(token, savedId);
+        if (project.status !== "ready") throw new Error("Project not ready");
+        const snapshot = await getProjectTestSnapshot(token, savedId);
+        if (mounted && guard() && getActiveProjectId(userId) === savedId) {
+          setActiveProject(project);
+          setActiveSnapshotId(snapshot.snapshot_id);
+        }
+      } catch {
+        if (mounted && guard() && getActiveProjectId(userId) === savedId) {
+          setActiveProjectId(userId, null);
+          setActiveProject(null);
+          setActiveSnapshotId(null);
+          setReceipt(null);
+          setReview(null);
+          setActivationMessage("The selected project is unavailable. Check its snapshot in previous sessions.");
+        }
       }
-    });
+    })();
     return () => { mounted = false; };
   }, [token, userId, activeProjectId]);
 
@@ -438,13 +488,16 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
   };
 
   const confirmSelection = async () => {
+    const guard = createWorkspaceRequestGuard();
+    const restoring = recoveryProjectId !== null;
     if (
       !current ||
       !token ||
       !userId ||
       !projectTarget ||
       loading ||
-      preparedSnapshot?.handle !== current.handle
+      preparedSnapshot?.handle !== current.handle ||
+      (recoveryProjectId !== null && (projectTarget !== recoveryProjectId || current.handle !== root?.handle))
     ) {
       return;
     }
@@ -455,6 +508,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
 
     try {
       const snapshot = await collectLocalSnapshot(current.handle);
+      if (!guard()) return;
 
       if (
         snapshot.files.length !== preparedSnapshot.files ||
@@ -464,7 +518,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
           JSON.stringify(preparedSnapshot.skippedUnrecognizedText)
       ) {
         setPreparedSnapshot(null);
-        setProjectTarget("");
+        setProjectTarget(recoveryProjectId ?? "");
 
         throw new Error(
           "Files changed since preview. Preview the folder again before confirming.",
@@ -476,11 +530,12 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
       );
 
       const projectId =
-        pendingProjectId ??
+        recoveryProjectId ?? pendingProjectId ??
         (projectTarget === "new"
           ? (await createProject(token, current.name)).id
           : projectTarget);
 
+      if (!guard()) return;
       setPendingProjectId(projectId);
 
       const uploaded = await uploadProjectSnapshot(
@@ -488,10 +543,13 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
         projectId,
         snapshot.files,
         snapshot.assetPaths,
+        restoring ? "missing" : undefined,
       );
 
       const project = await getProject(token, projectId);
-
+      if (!guard()) return;
+      setActiveSnapshotId(uploaded.snapshot_id);
+      setReview(null);
       setActiveProjectId(userId, project.id);
       setReceipt(uploaded);
       setActiveProject(project);
@@ -538,6 +596,13 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
         setError("Project saved, but this browser could not remember the folder handle.");
       }
 
+      if (!guard()) return;
+      if (restoring) {
+        setRecoveryProjectId(null);
+        setAvailabilityRevision((value) => value + 1);
+        setActivationMessage("Snapshot restored to the existing project. A new snapshot version is active. Earlier history remains tied to its original version; no AI review was requested.");
+        return;
+      }
       setActivationMessage(
         `${snapshot.files.length} source files saved ` +
         `(${snapshot.skippedFiles} skipped). ` +
@@ -560,11 +625,12 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
         );
       }
     } catch (cause) {
-      setError(
+      if (!guard()) return;
+      setError(await projectErrorDetail(cause,
         cause instanceof Error && !("response" in cause)
           ? cause.message
-          : "Project activation failed. Please check the backend and retry.",
-      );
+          : "Project activation failed. Please check the backend and retry."));
+      if (restoring) setAvailabilityRevision((value) => value + 1);
 
       setActivationMessage("");
     } finally {
@@ -575,6 +641,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
   const forgetActiveProject = () => {
     if (userId) setActiveProjectId(userId, null);
     setActiveProject(null);
+    setActiveSnapshotId(null);
     setReceipt(null);
     setReview(null);
     setActivationMessage("Active-project preference cleared. The saved project was not deleted.");
@@ -585,9 +652,14 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
     setLoading(true);
     setError("");
     setActivationMessage("");
+    const guard = createWorkspaceRequestGuard();
     try {
       const project = await getProject(token, projectId);
-      await getProjectTestSnapshot(token, project.id);
+      if (project.status !== "ready") throw new Error("Project is not ready");
+      const snapshot = await getProjectTestSnapshot(token, project.id);
+      if (!guard()) return;
+      clearSelection();
+      setActiveSnapshotId(snapshot.snapshot_id);
       setActiveProjectId(userId, project.id);
       setActiveProject(project);
       setProjectTarget(project.id);
@@ -623,6 +695,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
       setPreview("");
       setPreparedSnapshot(null);
       setPendingProjectId(null);
+      setRecoveryProjectId(null);
       setProjectTarget(folder.projectId);
       setSavedData((previous) => {
         if (!previous || previous.userId !== userId) return previous;
@@ -657,7 +730,9 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
     }
   };
 
-  const openFolder = async () => {
+  const openFolder = async (restoreId?: string) => {
+    if (loading || deletingRef.current) return;
+    const guard = createWorkspaceRequestGuard();
     const picker = (window as BrowserWithPicker)
       .showDirectoryPicker;
 
@@ -676,6 +751,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
         mode: "read",
       });
 
+      if (!guard()) return;
       setLoading(true);
       setError("");
       setSelectedFile("");
@@ -684,6 +760,9 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
       setPreparedSnapshot(null);
 
       const result = await listDirectory(handle);
+      if (!guard()) return;
+      setRecoveryProjectId(restoreId ?? null);
+      setProjectTarget(restoreId ?? "");
 
       setLocations([
         { name: handle.name, handle },
@@ -812,6 +891,46 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
     setTruncated(false);
     setPendingProjectId(null);
     setPreparedSnapshot(null);
+    setRecoveryProjectId(null);
+    setProjectTarget("");
+  };
+
+  const confirmDeleteProject = async () => {
+    if (!token || !userId || !deleteTarget || deletingRef.current || loading) return;
+    const project = deleteTarget;
+    const guard = createWorkspaceRequestGuard();
+    deletingRef.current = true;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await deleteProject(token, project.id);
+      if (!guard()) return;
+      forgetDeletedProject(userId, project.id);
+      setOwnedProjectsData((previous) => previous?.userId === userId
+        ? { ...previous, items: previous.items.filter((item) => item.id !== project.id) } : previous);
+      setSavedData((previous) => previous?.userId === userId
+        ? { ...previous, folders: previous.folders.filter((item) => item.projectId !== project.id) } : previous);
+      if (projectTarget === project.id || pendingProjectId === project.id || recoveryProjectId === project.id) clearSelection();
+      if (activeProjectId === project.id) {
+        setActiveProject(null);
+        setActiveSnapshotId(null);
+        setReview(null);
+        setReceipt(null);
+      }
+      setDeleteTarget(null);
+      setAvailabilityRevision((value) => value + 1);
+      setActivationMessage(`${project.name} removed from ForgePath. Original local files were not modified.`);
+      try { await forgetFolder(userId, project.id); }
+      catch { if (guard()) setError("Project deleted, but this browser could not remove the saved folder handle. Disconnect it manually if it remains visible."); }
+    } catch (cause) {
+      if (guard()) {
+        setDeleteError(await projectErrorDetail(cause, "Deletion could not be confirmed. Refresh the list and retry if the project remains."));
+        setAvailabilityRevision((value) => value + 1);
+      }
+    } finally {
+      deletingRef.current = false;
+      if (guard()) setDeleting(false);
+    }
   };
 
   return (
@@ -876,6 +995,11 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
             </span>
           </div>
 
+          <div className="mt-3 rounded-md border border-app-line bg-app-bg p-3 text-2xs text-app-muted">
+            {!activeProjectId && <p className="mb-1 font-semibold text-app-text">No active project. Open a saved session or select a local folder.</p>}
+            <span>Automatic project restoration is {restoreLastProject ? "enabled" : "disabled (default)"}. </span>
+            <Link to="/settings#workspace-startup" className="font-semibold text-app-accent underline underline-offset-2">Manage startup preferences</Link>
+          </div>
           {projectsLoading ? (
             <p role="status" className="mt-3 flex items-center gap-2 text-2xs text-app-muted">
               <LoaderCircle size={13} className="animate-spin" />
@@ -893,6 +1017,10 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {ownedProjects.map((project) => {
                 const isActive = project.id === activeProjectId;
+                const snapshotState = availability[project.id] ?? "checking";
+                const snapshotLabel = snapshotState === "ready" ? "Snapshot available"
+                  : snapshotState === "missing" ? (project.status === "created" ? "No snapshot yet" : "Restore required")
+                  : snapshotState === "unavailable" ? "Snapshot unavailable — retry" : "Checking snapshot…";
                 const savedFolder = savedFolders.find(
                   (folder) => folder.projectId === project.id,
                 );
@@ -915,25 +1043,34 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
                           Updated {new Date(project.updated_at).toLocaleString()}
                         </p>
                       </div>
-                      <span className="shrink-0 rounded border border-app-line px-1.5 py-0.5 text-micro capitalize text-app-muted">
-                        {project.status}
+                      <span className="max-w-[48%] wrap-break-words rounded border border-app-line px-1.5 py-0.5 text-micro text-app-muted">
+                        {snapshotLabel}
                       </span>
                     </div>
 
                     <p className="mt-2 text-micro text-app-dim">
                       {savedFolder
                         ? `Local folder remembered in this browser: ${savedFolder.folderName}`
-                        : "Server session available; reconnect the local folder only when you need local file access."}
+                        : "Reconnect the original local folder when you need local file access."}
                     </p>
 
-                    <button
-                      type="button"
-                      disabled={loading || isActive}
-                      onClick={() => void openProjectSession(project.id)}
-                      className="btn mt-3 w-full text-xs disabled:opacity-50"
-                    >
-                      {isActive ? "Active session" : "Open session"}
-                    </button>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {snapshotState === "missing" ? (
+                        <button type="button" disabled={loading || deleting} className="btn flex-1 text-xs"
+                          onClick={() => void openFolder(project.id)}>{project.status === "created" ? "Attach folder" : "Restore snapshot"}</button>
+                      ) : snapshotState === "unavailable" ? (
+                        <button type="button" disabled={loading || deleting} className="btn flex-1 text-xs"
+                          onClick={() => setAvailabilityRevision((value) => value + 1)}>Retry availability</button>
+                      ) : (
+                        <button type="button" disabled={loading || deleting || isActive || snapshotState !== "ready"}
+                          onClick={() => void openProjectSession(project.id)} className="btn flex-1 text-xs disabled:opacity-50">
+                          {isActive && snapshotState === "ready" ? "Active session" : "Open session"}
+                        </button>
+                      )}
+                      <button type="button" disabled={loading || deleting} className="btn text-xs text-status-red"
+                        aria-label={`Delete ${project.name} (${project.id.slice(0, 8)})`}
+                        onClick={() => { setDeleteError(""); setDeleteTarget(project); }}>Delete</button>
+                    </div>
                   </article>
                 );
               })}
@@ -1121,9 +1258,10 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
 
               <p className="text-2xs leading-relaxed text-app-muted">
                 Preview permitted source files locally before uploading.
-                Confirmation uploads only eligible text files and starts
-                a read-only review with at most four model requests.
-                Original files are never modified.
+                {recoveryProjectId
+                  ? " Select the original project root and preview eligible files. Restoration creates a new snapshot under the existing project without starting an AI review. Older history remains linked to the previous snapshot."
+                  : " Confirmation uploads only eligible text files and starts a read-only review with at most four model requests."}
+                {" "}Original files are never modified.
               </p>
 
               {/* PREVIEW FILES */}
@@ -1186,7 +1324,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
                   setProjectTarget(event.target.value);
                   setPendingProjectId(null);
                 }}
-                disabled={loading || !token}
+                disabled={loading || !token || recoveryProjectId !== null}
                 className="w-full rounded-lg border border-app-line bg-app-bg p-2 text-xs text-app-text"
               >
                 <option value="" disabled>
@@ -1210,9 +1348,9 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
               {/* EXISTING PROJECT WARNING */}
               {projectTarget && projectTarget !== "new" && (
                 <p className="text-2xs text-status-amber">
-                  You selected an existing project. Its current
-                  snapshot will be replaced as the active version;
-                  earlier review history is retained.
+                  {recoveryProjectId
+                    ? "Recovery is pinned to this project. If another snapshot appears, restoration will be refused."
+                    : "You selected an existing project. Its current snapshot will be replaced as the active version; earlier review history is retained."}
                 </p>
               )}
 
@@ -1225,7 +1363,8 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
                   !token ||
                   !current ||
                   !projectTarget ||
-                  preparedSnapshot?.handle !== current.handle
+                  preparedSnapshot?.handle !== current.handle ||
+                  (recoveryProjectId !== null && current.handle !== root?.handle)
                 }
                 className="btn btn-primary disabled:opacity-50"
               >
@@ -1238,7 +1377,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
                   <CheckCircle2 size={15} />
                 )}
 
-                Confirm selection: {current?.name}
+                {recoveryProjectId ? "Restore snapshot" : "Confirm selection"}: {current?.name}
               </button>
 
               {!token && (
@@ -1292,6 +1431,25 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
           </section>
         )}
         {activationMessage && <p role="status" className="mt-3 text-2xs text-app-muted">{activationMessage}</p>}
+        {deleteTarget && (
+          <NativeModal alert labelledBy="delete-project-title" describedBy="delete-project-description"
+            onCancel={() => { if (!deletingRef.current) setDeleteTarget(null); }}>
+            <div className="space-y-4 p-5">
+              <h2 id="delete-project-title" className="text-sm font-bold">Delete repository?</h2>
+              <div id="delete-project-description" className="space-y-2 text-xs text-app-muted">
+                <p className="break-all font-semibold text-app-text">{deleteTarget.name} ({deleteTarget.id.slice(0, 8)})</p>
+                <p>This permanently removes the ForgePath project, stored snapshots, reviews, conversations, indexes and associated project data. Your original local source files will not be deleted.</p>
+                <p>Active reviews or tests must finish before deletion.</p>
+              </div>
+              {deleteError && <p role="alert" className="text-xs text-status-amber">{deleteError}</p>}
+              <div className="flex flex-wrap justify-end gap-2">
+                <button type="button" data-safe-focus disabled={deleting} onClick={() => setDeleteTarget(null)} className="btn">Cancel</button>
+                <button type="button" disabled={deleting} onClick={() => void confirmDeleteProject()}
+                  className="btn text-status-red">{deleting ? "Deleting…" : "Delete repository"}</button>
+              </div>
+            </div>
+          </NativeModal>
+        )}
       </div>
     </section>
   );
