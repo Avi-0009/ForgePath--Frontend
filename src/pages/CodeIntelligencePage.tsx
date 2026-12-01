@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
@@ -32,6 +32,8 @@ import {
 } from "../Api/CodeIntelligence";
 import { listProjects } from "../Api/ProjectActivation";
 import { useAuthStore } from "../store/useAuthStore";
+import { useWorkspaceStore } from "../store/useWorkspaceStore";
+import { createRequestEpoch } from "../utils/requestEpoch.mjs";
 import { useActiveProjectId } from "../store/useActiveProjectId";
 import ReferenceIntegrityPanel from "../components/intelligence/ReferenceIntegrityPanel";
 
@@ -109,93 +111,132 @@ const DetailRow = ({
   </div>
 );
 
+// An account/session change unmounts all private page state. Access-token
+// refresh alone does not reset a user's current project.
 const CodeIntelligencePage = () => {
+  const owner = useAuthStore((state) => state.user?.id);
+  const sessionVersion = useWorkspaceStore((state) => state.sessionVersion);
+  return <CodeIntelligenceSession key={`${owner ?? "anonymous"}:${sessionVersion}`} />;
+};
+
+const CodeIntelligenceSession = () => {
   const token = useAuthStore((state) => state.token);
   const activeProjectId = useActiveProjectId();
-
   const [sources, setSources] = useState<CodebaseSource[]>([]);
-  const [selectedSource, setSelectedSource] = useState("");
+  const [selection, setSelection] = useState({ id: "", generation: 0 });
   const [question, setQuestion] = useState("");
-  const [result, setResult] = useState<CodeSearchResponse | null>(
-    null,
-  );
-
   const [loadingSources, setLoadingSources] = useState(true);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadSources = async () => {
+      if (!token) {
+        if (!cancelled) setLoadingSources(false);
+        return;
+      }
+      try {
+        const { items } = await listProjects(token);
+        const availableSources: CodebaseSource[] = items
+          .filter((project) => project.status === "ready")
+          .map((project) => ({ name: project.name, workspaceRoot: project.id }));
+        if (cancelled) return;
+        setSources(availableSources);
+        setSelection((current) => {
+          const id = availableSources.some((source) => source.workspaceRoot === current.id)
+            ? current.id
+            : (availableSources.find((source) => source.workspaceRoot === activeProjectId)?.workspaceRoot ?? "");
+          return id === current.id ? current : { id, generation: current.generation + 1 };
+        });
+        setSourceError(null);
+      } catch (error) {
+        const message = await getCodeIntelligenceError(error);
+        if (!cancelled) setSourceError(message);
+      } finally {
+        if (!cancelled) setLoadingSources(false);
+      }
+    };
+    void loadSources();
+    return () => { cancelled = true; };
+  }, [token, activeProjectId]);
+
+  const handleSourceChange = (id: string) => {
+    setSelection((current) => id === current.id ? current : { id, generation: current.generation + 1 });
+  };
+
+  // A generation key, not merely a project ID, prevents A -> B -> A from
+  // reviving the first A component. Its pending responses cannot reach B.
+  return <CodeIntelligenceContent
+    key={selection.generation}
+    token={token}
+    sources={sources}
+    selectedSource={selection.id}
+    question={question}
+    setQuestion={setQuestion}
+    loadingSources={loadingSources}
+    sourceError={sourceError}
+    handleSourceChange={handleSourceChange}
+  />;
+};
+
+type CodeIntelligenceContentProps = {
+  token: string | null;
+  sources: CodebaseSource[];
+  selectedSource: string;
+  question: string;
+  setQuestion: (value: string) => void;
+  loadingSources: boolean;
+  sourceError: string | null;
+  handleSourceChange: (id: string) => void;
+};
+
+const CodeIntelligenceContent = ({
+  token, sources, selectedSource, question, setQuestion,
+  loadingSources, sourceError, handleSourceChange,
+}: CodeIntelligenceContentProps) => {
+  const [result, setResult] = useState<CodeSearchResponse | null>(null);
   const [searching, setSearching] = useState(false);
-  const [sourceError, setSourceError] = useState<string | null>(
-    null,
-  );
-  const [searchError, setSearchError] = useState<string | null>(
-    null,
-  );
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [semanticStatus, setSemanticStatus] = useState<SemanticIndexStatus | null>(null);
   const [semanticPreview, setSemanticPreview] = useState<SemanticIndexPreview | null>(null);
   const [semanticJob, setSemanticJob] = useState<SemanticIndexJob | null>(null);
   const [semanticBusy, setSemanticBusy] = useState(false);
   const [semanticError, setSemanticError] = useState<string | null>(null);
   const [searchMode, setSearchMode] = useState<"text" | "semantic">("text");
+  const projectEpoch = useRef(createRequestEpoch());
+  const searchEpoch = useRef(createRequestEpoch());
+  const jobEpoch = useRef(createRequestEpoch());
 
   useEffect(() => {
-    let cancelled = false;
-
-    const loadSources = async () => {
-      if (!token) {
-        if (!cancelled) {
-          setLoadingSources(false);
-        }
-        return;
-      }
-
-      try {
-        const { items } = await listProjects(token);
-        const availableSources: CodebaseSource[] = items
-          .filter((project) => project.status === "ready")
-          .map((project) => ({
-            name: project.name,
-            workspaceRoot: project.id,
-          }));
-
-        if (cancelled) return;
-
-        setSources(availableSources);
-        setSelectedSource((current) =>
-          availableSources.some(
-            (source) => source.workspaceRoot === current,
-          )
-            ? current
-            : (availableSources.find((source) => source.workspaceRoot === activeProjectId)
-                ?.workspaceRoot ?? ""),
-        );
-        setSourceError(null);
-      } catch (error) {
-        if (cancelled) return;
-
-        setSourceError(await getCodeIntelligenceError(error));
-      } finally {
-        if (!cancelled) {
-          setLoadingSources(false);
-        }
-      }
-    };
-
-    void loadSources();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [token, activeProjectId]);
+    const epoch = projectEpoch.current;
+    return () => { epoch.invalidate(); };
+  }, []);
 
   useEffect(() => {
     if (!token || !selectedSource) return;
     let cancelled = false;
-    void getProjectSemanticIndexStatus(token, selectedSource).then((result) => {
-      if (!cancelled) setSemanticStatus(result);
-    }).catch(async (cause) => {
-      if (!cancelled) setSemanticError(await getCodeIntelligenceError(cause));
-    });
-    void getLatestProjectSemanticIndexJob(token, selectedSource).then((job) => {
-      if (!cancelled) setSemanticJob(job);
-    }).catch(() => { /* Semantic jobs may be disabled on the backend. */ });
+    const projectCurrent = projectEpoch.current.capture();
+    const jobCurrent = jobEpoch.current.capture();
+    const current = () => !cancelled && projectCurrent() && jobCurrent();
+    const loadIndexState = async () => {
+      const [statusResponse, jobResponse] = await Promise.allSettled([
+        getProjectSemanticIndexStatus(token, selectedSource),
+        getLatestProjectSemanticIndexJob(token, selectedSource),
+      ]);
+      if (!current()) return;
+      if (statusResponse.status === "fulfilled") {
+        const status = statusResponse.value;
+        setSemanticStatus(status);
+        if (jobResponse.status === "fulfilled") {
+          const job = jobResponse.value;
+          setSemanticJob(job?.project_id === selectedSource && job.snapshot_id === status.snapshot_id ? job : null);
+        }
+      } else {
+        const message = await getCodeIntelligenceError(statusResponse.reason);
+        if (current()) setSemanticError(message);
+      }
+    };
+    void loadIndexState();
     return () => { cancelled = true; };
   }, [token, selectedSource]);
 
@@ -204,18 +245,36 @@ const CodeIntelligencePage = () => {
         (semanticJob.status !== "queued" && semanticJob.status !== "running")) return;
     let cancelled = false;
     let polling = false;
+    const projectCurrent = projectEpoch.current.capture();
+    const jobCurrent = jobEpoch.current.capture();
+    const current = () => !cancelled && projectCurrent() && jobCurrent();
     const poll = async () => {
-      if (polling) return;
+      if (polling || !current()) return;
       polling = true;
       try {
         const latest = await getProjectSemanticIndexJob(token, selectedSource, semanticJob.job_id);
-        if (cancelled) return;
-        setSemanticJob(latest);
+        if (!current() || latest.project_id !== selectedSource || latest.job_id !== semanticJob.job_id) return;
         if (latest.status === "completed") {
-          setSemanticStatus(await getProjectSemanticIndexStatus(token, selectedSource));
+          // Fetch the current snapshot BEFORE changing job status, so the
+          // effect cannot cancel its own final status refresh.
+          const status = await getProjectSemanticIndexStatus(token, selectedSource);
+          if (!current()) return;
+          setSemanticStatus(status);
+          if (status.snapshot_id !== latest.snapshot_id) {
+            searchEpoch.current.invalidate();
+            setResult(null);
+            setSearching(false);
+            setSearchError(null);
+            setSemanticPreview(null);
+            setSemanticJob(null);
+            setSearchMode("text");
+            return;
+          }
         }
+        setSemanticJob(latest);
       } catch (cause) {
-        if (!cancelled) setSemanticError(await getCodeIntelligenceError(cause));
+        const message = await getCodeIntelligenceError(cause);
+        if (current()) setSemanticError(message);
       } finally {
         polling = false;
       }
@@ -224,80 +283,90 @@ const CodeIntelligencePage = () => {
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [token, selectedSource, semanticJob?.job_id, semanticJob?.project_id, semanticJob?.status]);
 
-  const handleSourceChange = (workspaceRoot: string) => {
-    setSelectedSource(workspaceRoot);
-    setResult(null);
-    setSearchError(null);
-    setSemanticStatus(null);
-    setSemanticPreview(null);
-    setSemanticJob(null);
-    setSemanticError(null);
-    setSearchMode("text");
-  };
-
   const previewIndex = async () => {
-    if (!token || !selectedSource) return;
+    if (!token || !selectedSource || semanticBusy) return;
+    const current = projectEpoch.current.capture();
     setSemanticBusy(true);
     setSemanticError(null);
     try {
-      setSemanticPreview(await previewProjectSemanticIndex(token, selectedSource));
+      const preview = await previewProjectSemanticIndex(token, selectedSource);
+      if (current()) setSemanticPreview(preview);
     } catch (cause) {
-      setSemanticError(await getCodeIntelligenceError(cause));
+      const message = await getCodeIntelligenceError(cause);
+      if (current()) setSemanticError(message);
     } finally {
-      setSemanticBusy(false);
+      if (current()) setSemanticBusy(false);
     }
   };
 
   const buildIndex = async () => {
-    if (!token || !selectedSource || !semanticPreview?.within_limit) return;
+    if (!token || !selectedSource || !semanticPreview?.within_limit || semanticBusy) return;
+    const current = projectEpoch.current.capture();
+    // A late initial job-list response must not overwrite a newly approved job.
+    jobEpoch.current.invalidate();
     setSemanticBusy(true);
     setSemanticError(null);
     try {
       const job = await startProjectSemanticIndexJob(token, selectedSource, semanticPreview.snapshot_id);
+      if (!current()) return; // Do not cancel the already-authorized backend job.
+      if (job.project_id !== selectedSource || job.snapshot_id !== semanticPreview.snapshot_id) {
+        throw new Error("The indexing response belongs to a different snapshot. Refresh the project.");
+      }
       setSemanticJob(job);
       setSemanticPreview(null);
     } catch (cause) {
-      setSemanticError(await getCodeIntelligenceError(cause));
+      const message = await getCodeIntelligenceError(cause);
+      if (current()) setSemanticError(message);
     } finally {
-      setSemanticBusy(false);
+      if (current()) setSemanticBusy(false);
     }
   };
 
-  const handleSearch = async (
-    event: React.FormEvent<HTMLFormElement>,
-  ) => {
+  const handleSearchModeChange = (mode: "text" | "semantic") => {
+    searchEpoch.current.invalidate();
+    setSearchMode(mode);
+    setResult(null);
+    setSearching(false);
+    setSearchError(null);
+  };
+
+  const handleSearch = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-
     const query = question.trim();
-
-    if (!token || !selectedSource || !query || searching) {
-      return;
-    }
-
-    // Reject values not obtained from the backend's source list.
-    if (
-      !sources.some(
-        (source) => source.workspaceRoot === selectedSource,
-      )
-    ) {
+    if (!token || !selectedSource || !query || searching) return;
+    if (!sources.some((source) => source.workspaceRoot === selectedSource)) {
       setSearchError("Select an available codebase.");
       return;
     }
-
+    const projectCurrent = projectEpoch.current.capture();
+    searchEpoch.current.invalidate();
+    const searchCurrent = searchEpoch.current.capture();
+    const current = () => projectCurrent() && searchCurrent();
     setSearching(true);
     setSearchError(null);
     setResult(null);
-
     try {
       const response = searchMode === "semantic"
         ? await searchProjectSemanticIndex(token, selectedSource, query, 6)
         : await searchProjectCodebase(token, selectedSource, query, 6);
-
+      if (!current()) return;
+      // Recheck the current snapshot without another AI request. Both project
+      // search endpoints return their pinned snapshot and project identifiers.
+      const latestStatus = await getProjectSemanticIndexStatus(token, selectedSource);
+      if (!current()) return;
+      if (response.project_id !== selectedSource || response.snapshot_id !== latestStatus.snapshot_id) {
+        setSemanticStatus(latestStatus);
+        setSemanticPreview(null);
+        setSemanticJob(null);
+        setSearchMode("text");
+        throw new Error("The project snapshot changed during search. Please search again.");
+      }
       setResult(response);
     } catch (error) {
-      setSearchError(await getCodeIntelligenceError(error));
+      const message = await getCodeIntelligenceError(error);
+      if (current()) setSearchError(message);
     } finally {
-      setSearching(false);
+      if (current()) setSearching(false);
     }
   };
 
@@ -494,7 +563,7 @@ const CodeIntelligencePage = () => {
                   <select
                     id="intel-mode"
                     value={searchMode}
-                    onChange={(event) => { setSearchMode(event.target.value as "text" | "semantic"); setResult(null); }}
+                    onChange={(event) => handleSearchModeChange(event.target.value as "text" | "semantic")}
                     className="w-full rounded-lg border border-app-line bg-app-bg p-2.5 text-xs"
                   >
                     <option value="text">Snapshot text search (no AI calls)</option>

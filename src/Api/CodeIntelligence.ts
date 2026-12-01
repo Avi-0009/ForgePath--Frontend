@@ -21,6 +21,8 @@ export interface SearchHit {
 }
 
 export interface CodeSearchResponse {
+  project_id?: string;
+  snapshot_id?: string;
   workspace_root: string;
   query: string;
   result_count: number;
@@ -229,11 +231,13 @@ export const searchProjectSemanticIndex = (
       json: { query, top_k: topK },
       timeout: 90_000,
     },
-  ).json<{ query: string; result_count: number; results: {
+  ).json<{ project_id: string; snapshot_id: string; query: string; result_count: number; results: {
     relative_path: string; content: string; start_line: number;
     end_line: number; distance: number | null;
   }[] }>();
   return {
+    project_id: response.project_id,
+    snapshot_id: response.snapshot_id,
     workspace_root: `project:${projectId}`,
     query: response.query,
     result_count: response.result_count,
