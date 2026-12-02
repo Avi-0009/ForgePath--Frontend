@@ -1,7 +1,27 @@
-import type { CandidatePage, PatchCandidate } from "../../Api/ProjectTestJobs";
+import type { CandidateIdentity, CandidatePage, PatchCandidate } from "../../Api/ProjectTestJobs";
 
 export type ExecutionTarget = "saved_snapshot" | "proposed_patch";
-export const canExecuteTarget = (target: ExecutionTarget) => target === "saved_snapshot";
+export const canExecuteTarget = (target: ExecutionTarget, hasCandidate = false) =>
+  target === "saved_snapshot" || (target === "proposed_patch" && hasCandidate);
+
+export type SelectedCandidate = {
+  key: string;
+  projectId: string;
+  snapshotId: string;
+  title: string;
+  identity: CandidateIdentity;
+};
+
+export const selectCandidate = (page: CandidatePage, item: PatchCandidate): SelectedCandidate => ({
+  key: candidateKey(page, item), projectId: page.project_id, snapshotId: page.snapshot_id, title: item.title,
+  identity: { task_id: item.task_id, relative_path: item.relative_path, snapshot_sha256: page.snapshot_sha256,
+    original_sha256: item.original_sha256, proposed_sha256: item.proposed_sha256 },
+});
+
+export const sameCandidate = (left: CandidateIdentity | null, right: CandidateIdentity | null) =>
+  left === null || right === null ? left === right : left.task_id === right.task_id &&
+  left.relative_path === right.relative_path && left.snapshot_sha256 === right.snapshot_sha256 &&
+  left.original_sha256 === right.original_sha256 && left.proposed_sha256 === right.proposed_sha256;
 
 export const candidateKey = (page: CandidatePage, item: PatchCandidate) =>
   JSON.stringify([page.project_id, page.snapshot_id, page.snapshot_sha256, item.task_id,

@@ -1,14 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getProjectTestSnapshot, projectTestError } from "../../Api/Engineering";
 import { getPatchCandidates, type CandidatePage } from "../../Api/ProjectTestJobs";
 import { createWorkspaceRequestGuard } from "../../store/useWorkspaceStore";
 import { pollTestStatus } from "./testJobStatus";
-import { candidateKey, revalidateSelection, type ExecutionTarget } from "./testTargets";
+import { candidateKey, revalidateSelection, selectCandidate, type ExecutionTarget, type SelectedCandidate } from "./testTargets";
 
 type View = { page: CandidatePage | null; selected: string; stale: boolean; error: string };
 const initialView: View = { page: null, selected: "", stale: false, error: "" };
 
-const TestTargetDetails = ({ token, projectId, target }: { token: string; projectId: string; target: ExecutionTarget }) => {
+const TestTargetDetails = ({ token, projectId, target, onCandidateChange, disabled }: {
+  token: string; projectId: string; target: ExecutionTarget;
+  onCandidateChange: (candidate: SelectedCandidate | null) => void; disabled: boolean;
+}) => {
+  const selectedRef = useRef("");
   const [view, setView] = useState(initialView);
   const [cursor, setCursor] = useState<{ after: string; snapshot: string } | null>(null);
   useEffect(() => {
@@ -27,30 +31,40 @@ const TestTargetDetails = ({ token, projectId, target }: { token: string; projec
         if (!active || !current()) return;
         if (page.project_id !== projectId) throw new Error("The returned project could not be verified.");
         if (cursor && cursor.snapshot !== page.snapshot_id) {
+          selectedRef.current = "";
+          onCandidateChange(null);
           setView({ ...initialView, stale: true });
           setCursor(null);
           return;
         }
-        setView((previous) => {
-          const selected = revalidateSelection(page, previous.selected);
-          return { page, selected, stale: previous.stale || Boolean(previous.selected && !selected), error: "" };
-        });
+        const previousKey = selectedRef.current;
+        const selected = revalidateSelection(page, previousKey);
+        selectedRef.current = selected;
+        const currentItem = page.items.find((entry) => candidateKey(page, entry) === selected);
+        if (previousKey && !currentItem) onCandidateChange(null);
+        setView((previous) => ({ page, selected, stale: previous.stale || Boolean(previousKey && !selected), error: "" }));
       } catch (cause) {
         const error = await projectTestError(cause);
-        if (active && current()) setView((previous) => ({ ...initialView, error, stale: previous.stale || Boolean(previous.selected) }));
+        if (active && current()) {
+          if (selectedRef.current) onCandidateChange(null);
+          selectedRef.current = "";
+          setView((previous) => ({ ...initialView, error, stale: previous.stale || Boolean(previous.selected) }));
+        }
       }
     }, 15000);
     return () => { active = false; stop(); };
-  }, [token, projectId, target, cursor]);
+  }, [token, projectId, target, cursor, onCandidateChange]);
 
   const { page, selected } = view;
   const item = page?.items.find((entry) => candidateKey(page, entry) === selected);
   const changePage = (after: string | null) => {
+    selectedRef.current = "";
+    onCandidateChange(null);
     setView(initialView);
     setCursor(after && page ? { after, snapshot: page.snapshot_id } : null);
   };
   return <div className="space-y-2 break-words text-xs">
-    {target === "proposed_patch" && <p className="text-status-amber">Preview only. Proposed-patch testing is not available yet. Selecting a proposal neither approves nor applies it.</p>}
+    {target === "proposed_patch" && <p className="text-status-amber">Tests run the selected proposal in a disposable offline sandbox. Testing neither approves nor applies the patch.</p>}
     {view.error && <p role="alert">{view.error}</p>}
     {view.stale && <p role="status">The previous selection is no longer verified. Select a current proposal.</p>}
     {!page && !view.error && <p role="status">Checking the current snapshot…</p>}
@@ -58,8 +72,14 @@ const TestTargetDetails = ({ token, projectId, target }: { token: string; projec
       <p className="break-all text-app-muted">Saved snapshot: {page.snapshot_id}</p>
       {target === "proposed_patch" && <>
         {page.items.length ? <label className="block">Patch proposal
-          <select className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text" value={selected}
-            onChange={(event) => { const value = event.target.value; setView((old) => ({ ...old, selected: value, stale: false })); }}>
+          <select className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text" value={selected} disabled={disabled}
+            onChange={(event) => {
+              const value = event.target.value;
+              const entry = page.items.find((candidate) => candidateKey(page, candidate) === value);
+              selectedRef.current = entry ? value : "";
+              onCandidateChange(entry ? selectCandidate(page, entry) : null);
+              setView((old) => ({ ...old, selected: entry ? value : "", stale: false }));
+            }}>
             <option value="">Choose a proposal</option>
             {page.items.map((entry) => <option key={entry.task_id} value={candidateKey(page, entry)}>{entry.title} · {entry.relative_path} · {entry.patch_status}</option>)}
           </select>
@@ -71,8 +91,8 @@ const TestTargetDetails = ({ token, projectId, target }: { token: string; projec
             <p>Snapshot: {page.snapshot_sha256}</p><p>Original: {item.original_sha256}</p><p>Proposed: {item.proposed_sha256}</p>
           </details>
         </div>}
-        {cursor && <button type="button" className="btn" onClick={() => changePage(null)}>First page</button>}
-        {page.next_after && <button type="button" className="btn" onClick={() => changePage(page.next_after)}>Next page</button>}
+        {cursor && <button type="button" className="btn" disabled={disabled} onClick={() => changePage(null)}>First page</button>}
+        {page.next_after && <button type="button" className="btn" disabled={disabled} onClick={() => changePage(page.next_after)}>Next page</button>}
       </>}
     </>}
   </div>;

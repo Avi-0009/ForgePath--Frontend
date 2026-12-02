@@ -34,7 +34,7 @@ registerHooks({
     return nextLoad(url, context);
   },
 });
-const { submitProjectTestJob, listProjectTestJobs, cancelProjectTestJob, getWorkerStatus, getPatchCandidates } = await import("../src/Api/ProjectTestJobs.ts");
+const { submitProjectTestJob, listProjectTestJobs, cancelProjectTestJob, getWorkerStatus, getPatchCandidates, submitCandidateTestJob } = await import("../src/Api/ProjectTestJobs.ts");
 const { phaseLabel, pollTestStatus, queueTime } = await import("../src/components/engineering/testJobStatus.ts");
 
 test("worker status is an authenticated read scoped to the selected project", async () => {
@@ -117,11 +117,12 @@ test("patch candidates use an authenticated project-scoped GET and cursor", asyn
   assert.equal(captured[0].body, null);
 });
 
-const { canExecuteTarget, candidateKey, revalidateSelection } = await import("../src/components/engineering/testTargets.ts");
+const { canExecuteTarget, candidateKey, revalidateSelection, selectCandidate, sameCandidate } = await import("../src/components/engineering/testTargets.ts");
 
-test("only saved snapshots can execute; candidate identity binds every source hash", () => {
+test("candidate execution requires selection and identity binds every source hash", () => {
   assert.equal(canExecuteTarget("saved_snapshot"), true);
   assert.equal(canExecuteTarget("proposed_patch"), false);
+  assert.equal(canExecuteTarget("proposed_patch", true), true);
   const item = { task_id: "task", title: "Fix", relative_path: "code.py", original_sha256: "original", proposed_sha256: "proposed", patch_status: "ready" };
   const page = { project_id: "project", snapshot_id: "snapshot", snapshot_sha256: "hash", items: [item], next_after: null };
   const key = candidateKey(page, item);
@@ -129,4 +130,20 @@ test("only saved snapshots can execute; candidate identity binds every source ha
   for (const changed of [{ ...page, items: [] }, { ...page, project_id: "other" }, { ...page, snapshot_id: "new" }, { ...page, snapshot_sha256: "changed" }, { ...page, items: [{ ...item, proposed_sha256: "different" }] }]) {
     assert.equal(revalidateSelection(changed, key), "");
   }
+});
+
+
+test("candidate queue request binds all hashes and does not send source content", async () => {
+  captured.length = 0;
+  const item = { task_id: "task", title: "Fix", relative_path: "code.py", original_sha256: "a".repeat(64), proposed_sha256: "b".repeat(64), patch_status: "ready" };
+  const page = { project_id: "project", snapshot_id: "snapshot", snapshot_sha256: "c".repeat(64), items: [item], next_after: null };
+  const candidate = selectCandidate(page, item);
+  assert.equal(sameCandidate(candidate.identity, {...candidate.identity}), true);
+  assert.equal(sameCandidate(candidate.identity, {...candidate.identity, proposed_sha256: "changed"}), false);
+  await submitCandidateTestJob("token", "project", "approval", "snapshot", "pytest", 120, candidate.identity);
+  assert.equal(captured[0].method, "POST");
+  assert.equal(captured[0].authorization, "Bearer current-token");
+  assert.deepEqual(captured[0].body, {execution_target: "proposed_patch", request_id: "approval",
+    expected_snapshot_id: "snapshot", runner: "pytest", timeout_seconds: 120, approval: "run", candidate: candidate.identity});
+  assert.equal("proposed_code" in captured[0].body.candidate, false);
 });

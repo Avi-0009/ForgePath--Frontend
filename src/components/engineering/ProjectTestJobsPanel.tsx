@@ -61,13 +61,17 @@ const ProjectTestJobsPanel = ({ token, projectId, revision }: { token: string; p
       {worker.availability === "offline" ? "Worker heartbeat expired." : "No current worker heartbeat could be confirmed."}
       {" "}For local development, check Docker Desktop and run <code>python -B -m app.services.test_execution.worker</code> in an activated backend terminal.
     </p>}
-    <p className="mt-2 text-xs text-app-muted">Approved saved-snapshot jobs run in a separate worker. Status and bounded output persist across refreshes.</p>
+    <p className="mt-2 text-xs text-app-muted">Authorized snapshot and proposed-patch jobs run in a separate worker. Status and bounded output persist across refreshes.</p>
     {error && <p role="alert" className="mt-3 text-xs text-status-amber">{error}</p>}
     {loading ? <p role="status" className="mt-3 text-xs">Loading jobs…</p> : !jobs.length && <p className="mt-3 text-xs text-app-muted">No project test jobs on this page.</p>}
     <ul className="mt-3 space-y-3">{jobs.map((job) => <li key={job.id} className="rounded-lg border border-app-line p-3 text-xs">
-      <p>Saved snapshot · {job.runner} · {phaseLabel(job.phase, historyStale ? "unknown" : worker.availability)} · {new Date(job.created_at).toLocaleString()}</p>
+      <p>{job.execution_target === "proposed_patch" ? "Proposed patch" : "Saved snapshot"} · {job.runner} · {phaseLabel(job.phase, historyStale ? "unknown" : worker.availability)} · {new Date(job.created_at).toLocaleString()}</p>
       <p className="mt-1 text-app-muted">Queue wait: {queueTime(job.queue_wait_ms)}</p>
       <p className="mt-1 break-all text-app-muted">Snapshot: {job.snapshot_id}</p>
+      {job.candidate && <details className="mt-1 break-all text-app-muted"><summary className="cursor-pointer text-app-accent">Candidate: {job.candidate.relative_path} · {job.candidate.proposed_sha256.slice(0, 12)}</summary>
+        <p>Task: {job.candidate.task_id}</p><p>Snapshot SHA-256: {job.candidate.snapshot_sha256}</p>
+        <p>Original SHA-256: {job.candidate.original_sha256}</p><p>Proposed SHA-256: {job.candidate.proposed_sha256}</p>
+      </details>}
       <p className="mt-1 break-all text-app-muted">Job: {job.id}</p>
       {job.status === "queued" && <p className="mt-1 text-app-muted">Waiting for the Test Lab worker. Check that it is running if this persists.</p>}
       {job.started_at && <p className="mt-1 text-app-muted">Started: {new Date(job.started_at).toLocaleString()}</p>}
