@@ -828,7 +828,8 @@ const ProjectReviewTasksPanel = () => {
                     <div className="flex flex-wrap gap-2 border-t border-app-line p-3">
                       <button
                         type="button"
-                        disabled={busyTaskId !== null}
+                        disabled={busyTaskId !== null || task.repair_requires_test_approval}
+                        title={task.repair_requires_test_approval ? "Approve the exact tested repair in Test Lab" : undefined}
                         onClick={() => void decidePatch(task, "approved")}
                         className="btn btn-primary text-xs disabled:opacity-50"
                       >
@@ -847,7 +848,7 @@ const ProjectReviewTasksPanel = () => {
                       </button>
 
                       <p className="w-full text-micro text-app-dim">
-                        Approval records your decision only. No files are applied.
+                        {task.repair_requires_test_approval ? "This repair requires exact test-bound approval in Test Lab. Inspect the latest matching repair job." : "Approval records your decision only. No files are applied."}
                       </p>
                     </div>
                   )}

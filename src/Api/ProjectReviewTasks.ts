@@ -28,6 +28,7 @@ export type ProjectReviewTask = {
     | "failed"
     | "applied";
   patch: ProjectTaskPatch | null;
+  repair_requires_test_approval?: boolean;
   patch_error: string | null;
   patched_at: string | null;
   applied_snapshot_id: string | null;

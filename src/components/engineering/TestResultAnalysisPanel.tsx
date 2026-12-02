@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import FailureInvestigationPanel from "./FailureInvestigationPanel";
+import RepairWorkflowPanel from "./RepairWorkflowPanel";
 import { getTestJobAnalysis, type JobAnalysis, type ProjectTestJob, type RunReport, type ReportedCounts } from "../../Api/ProjectTestJobs";
 import { projectTestError } from "../../Api/Engineering";
 import { createWorkspaceRequestGuard } from "../../store/useWorkspaceStore";
@@ -83,7 +84,7 @@ const TestResultAnalysis = ({ token, projectId, job }: { token: string; projectI
     <button type="button" className="btn" aria-expanded={open} onClick={() => { setResult(null); setError(""); setOpen((previous) => !previous); }}>
       {open ? "Hide structured results" : "View structured results"}
     </button>
-    {open && (error ? <p role="alert" className="mt-2 text-status-amber">{error}</p> : result && matches ? <><AnalysisContent analysis={result} /><FailureInvestigationPanel key={`${projectId}:${jobId}`} token={token} projectId={projectId} job={job} analysis={result} /></> :
+    {open && (error ? <p role="alert" className="mt-2 text-status-amber">{error}</p> : result && matches ? <><AnalysisContent analysis={result} /><FailureInvestigationPanel key={`${projectId}:${jobId}`} token={token} projectId={projectId} job={job} analysis={result} /><RepairWorkflowPanel key={`repair:${projectId}:${jobId}`} token={token} projectId={projectId} job={job} /></> :
       result ? <p role="alert" className="mt-2 text-status-amber">The returned analysis does not match this job.</p> :
       <p role="status" className="mt-2 text-app-muted">Reading recorded test output…</p>)}
   </div>;

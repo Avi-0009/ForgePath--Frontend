@@ -235,12 +235,12 @@ const ProjectWorkflowQueueContent = ({ mode, token, userId }: {
               {mode === "approvals" && checkpoint && task.is_current_snapshot && (
                 <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-app-line pt-3">
                   <span className="text-2xs capitalize text-status-amber">
-                    {checkpoint} approval required
+                    {checkpoint === "patch" && task.repair_requires_test_approval ? "Approve tested repair in Test Lab after inspecting exact test evidence" : `${checkpoint} approval required`}
                   </span>
                   <button type="button" className="btn btn-primary text-xs"
                     title={!open ? "Inspect the checkpoint before approving" : undefined}
                     onClick={() => setPending({ item, decision: "approved" })}
-                    disabled={busy || !open || (checkpoint === "patch" && !task.patch?.diff)}>
+                    disabled={busy || !open || (checkpoint === "patch" && (!task.patch?.diff || task.repair_requires_test_approval))}>
                     <CheckCircle2 size={14} /> Approve
                   </button>
                   <button type="button" className="btn text-xs" disabled={busy || !open}

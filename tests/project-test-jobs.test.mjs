@@ -12,7 +12,7 @@ globalThis.jobTestClient = ky.create({
   fetch: async (request) => {
     captured.push({ url: new URL(request.url), method: request.method,
       authorization: request.headers.get("Authorization"),
-      body: request.method === "POST" && request.headers.get("Content-Type")?.includes("json") ? await request.json() : null });
+      body: ["POST", "PATCH"].includes(request.method) && request.headers.get("Content-Type")?.includes("json") ? await request.json() : null });
     return new Response(JSON.stringify({ id: "saved-job", status: "queued" }), { headers: { "Content-Type": "application/json" } });
   },
 });
@@ -228,4 +228,34 @@ test("AI investigation binds the explicit consent to the exact preview digest", 
   assert.equal(captured[0].method, "POST");
   assert.deepEqual(captured[0].body, payload);
   assert.equal(captured.length, 1);
+});
+
+const { getRepairState, generateTestRepair, approveTestRepair } = await import("../src/Api/ProjectTestJobs.ts");
+
+test("repair state is owner-authenticated and read-only", async () => {
+  captured.length = 0;
+  await getRepairState("token", "p/a", "j/b");
+  assert.equal(captured[0].url.pathname, "/api/v1/projects/p%2Fa/tests/jobs/j%2Fb/repair-state");
+  assert.equal(captured[0].method, "GET");
+  assert.equal(captured[0].authorization, "Bearer current-token");
+});
+
+test("repair generation sends only saved investigation identity and explicit consent", async () => {
+  captured.length = 0;
+  const payload = { investigation_id: "i", context_sha256: "b".repeat(64), approval: "generate_repair" };
+  await generateTestRepair("token", "project", "job", payload);
+  assert.equal(captured[0].url.pathname, "/api/v1/projects/project/tests/jobs/job/repair");
+  assert.equal(captured[0].method, "POST");
+  assert.deepEqual(captured[0].body, payload);
+  assert.equal(captured.length, 1);
+});
+
+test("repair approval pins exact test and proposal hash and acknowledges residual failures", async () => {
+  captured.length = 0;
+  const payload = { status: "approved", expected_snapshot_id: "s", expected_proposed_sha256: "a".repeat(64),
+    repair_test_job_id: "j", acknowledge_remaining_failures: true };
+  await approveTestRepair("token", "p", "t", payload);
+  assert.equal(captured[0].url.pathname, "/api/v1/projects/p/tasks/t/patch");
+  assert.equal(captured[0].method, "PATCH");
+  assert.deepEqual(captured[0].body, payload);
 });

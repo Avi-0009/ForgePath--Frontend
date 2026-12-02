@@ -81,7 +81,7 @@ const FailureInvestigationPanel = ({ token, projectId, job, analysis }: {
   const context = preview?.context;
   return <div className="mt-3 space-y-2 border-t border-app-line pt-3 text-xs break-words">
     <h4 className="font-semibold">Investigate failed test</h4>
-    <p className="text-app-muted">AI investigation only. Select one reported pytest failure from a current, verified snapshot. No test rerun, patch generation, approval or file changes.</p>
+    <p className="text-app-muted">Select one reported pytest failure from a current, verified snapshot. Investigations of ready proposals are saved for later repair. No test rerun, patch generation, approval or file changes.</p>
     <label className="block">Failed test
       <select value={failure} disabled={Boolean(busy)} onChange={(event) => { setFailure(event.target.value); clear(); }}
         className="mt-1 w-full rounded-lg border border-app-line bg-app-panel2 p-2 text-app-text">
@@ -101,7 +101,7 @@ const FailureInvestigationPanel = ({ token, projectId, job, analysis }: {
     {error && <p role="alert" className="text-status-amber">{error}</p>}
     {preview && context && <div className="space-y-2 border-t border-app-line pt-2">
       <p className="font-semibold">Review data to send to AI</p>
-      <p className="text-status-amber">The selected failure summary, matching baseline detail (when available), job identity and source excerpts below will be sent to your configured AI provider. Charges or platform quota may apply. No automatic retry or paid-provider fallback is added.</p>
+      <p className="text-status-amber">The selected failure summary, matching baseline detail (when available), job identity and source excerpts below will be sent to your configured AI provider. Charges or platform quota may apply. No automatic retry or paid-provider fallback is added. For a ready candidate, the context and resulting diagnosis are stored in your project task for subsequent repair.</p>
       <p className="break-all">{context.failure_name}</p><p>{context.failure_detail}</p>
       {context.baseline_detail && <p className="text-app-muted">Baseline: {context.baseline_detail}</p>}
       {context.excerpts.map((source) => <details key={source.source_id}>
@@ -124,7 +124,7 @@ const FailureInvestigationPanel = ({ token, projectId, job, analysis }: {
       {result.diagnosis.files_to_inspect.length > 0 && <><p className="font-semibold">Files to inspect</p><ul>{result.diagnosis.files_to_inspect.map((path, i) => <li key={i} className="break-all">{path}</li>)}</ul></>}
       <p className="font-semibold">Recommended checks</p><ul className="space-y-1">{result.diagnosis.recommended_checks.map((text, i) => <li key={i}>{text}</li>)}</ul>
       {result.diagnosis.limitations.length > 0 && <><p className="font-semibold">Limitations</p><ul className="space-y-1">{result.diagnosis.limitations.map((text, i) => <li key={i}>{text}</li>)}</ul></>}
-      <p className="text-app-muted">Quotes were checked against the approved context, but AI reasoning may be wrong. This result is session-only; it is not a saved repair, patch approval, or new test evidence.</p>
+      <p className="text-app-muted">Quotes were checked against the approved context, but AI reasoning may be wrong. For a ready candidate, load the saved investigation in Repair proposal and tested approval below. Other investigations are session-only. This is not a saved repair, patch approval, or new test evidence.</p>
     </div>}
   </div>;
 };

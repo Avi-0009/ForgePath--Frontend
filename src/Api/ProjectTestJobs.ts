@@ -152,6 +152,33 @@ export const investigateTestFailure = (token: string, projectId: string, jobId: 
     },
   ).json<InvestigationResult>());
 
+export type SavedRepairInvestigation = { id: string; saved_at: string; context: InvestigationContext; result: InvestigationResult };
+export type RepairApprovalCheck = { eligible: boolean; reason: string; job_id: string | null; parent_job_id: string | null;
+  remaining_failures: string[]; before_passed: number | null; after_passed: number | null; before_failed: number | null; after_failed: number | null;
+  parent_stdout_sha256: string | null; repair_stdout_sha256: string | null };
+export type RepairPatch = { relative_path: string; original_sha256: string; proposed_sha256: string; summary: string; diff: string; proposed_code: string };
+export type RepairState = { project_id: string; job_id: string; task_id: string; snapshot_id: string; current: boolean; patch_status: string;
+  current_patch: RepairPatch | null; investigation: SavedRepairInvestigation | null; can_generate: boolean; reason: string;
+  revision_id: string | null; approval_check: RepairApprovalCheck | null;
+  approval: { evidence: RepairApprovalCheck; approved_at: string; acknowledged_remaining_failures: boolean } | null;
+  history: { id: string; parent_job_id: string; created_at: string; parent_sha256: string; proposed_sha256: string; parent_diff: string }[] };
+export type RepairGenerated = { task_id: string; snapshot_id: string; candidate: CandidateIdentity; patch: RepairPatch; revision_id: string; parent_job_id: string };
+export const getRepairState = (token: string, projectId: string, jobId: string) =>
+  requestWithTokenRefresh(token, (accessToken) => apiClient.get(`${base(projectId)}/${encodeURIComponent(jobId)}/repair-state`, {
+    headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store", retry: 0,
+  }).json<RepairState>());
+export const generateTestRepair = (token: string, projectId: string, jobId: string,
+  payload: { investigation_id: string; context_sha256: string; approval: "generate_repair" }) =>
+  requestWithTokenRefresh(token, (accessToken) => apiClient.post(`${base(projectId)}/${encodeURIComponent(jobId)}/repair`, {
+    headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store", retry: 0, timeout: 270_000, json: payload,
+  }).json<RepairGenerated>());
+export const approveTestRepair = (token: string, projectId: string, taskId: string,
+  payload: { status: "approved"; expected_snapshot_id: string; expected_proposed_sha256: string;
+    repair_test_job_id: string; acknowledge_remaining_failures: boolean }) =>
+  requestWithTokenRefresh(token, (accessToken) => apiClient.patch(`projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}/patch`, {
+    headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store", retry: 0, json: payload,
+  }).json<{ id: string; patch_status: string; patch: RepairPatch | null }>());
+
 export type WorkerStatus = {
   availability: "online" | "offline" | "unknown";
   last_heartbeat_at: string | null;
