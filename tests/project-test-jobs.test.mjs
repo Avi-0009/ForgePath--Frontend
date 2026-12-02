@@ -34,7 +34,7 @@ registerHooks({
     return nextLoad(url, context);
   },
 });
-const { submitProjectTestJob, listProjectTestJobs, cancelProjectTestJob, getWorkerStatus, getPatchCandidates, submitCandidateTestJob } = await import("../src/Api/ProjectTestJobs.ts");
+const { submitProjectTestJob, listProjectTestJobs, cancelProjectTestJob, getWorkerStatus, getPatchCandidates, submitCandidateTestJob, getPatchEvidence } = await import("../src/Api/ProjectTestJobs.ts");
 const { phaseLabel, pollTestStatus, queueTime } = await import("../src/components/engineering/testJobStatus.ts");
 
 test("worker status is an authenticated read scoped to the selected project", async () => {
@@ -117,7 +117,7 @@ test("patch candidates use an authenticated project-scoped GET and cursor", asyn
   assert.equal(captured[0].body, null);
 });
 
-const { canExecuteTarget, candidateKey, revalidateSelection, selectCandidate, sameCandidate } = await import("../src/components/engineering/testTargets.ts");
+const { canExecuteTarget, candidateKey, revalidateSelection, selectCandidate, sameCandidate, evidenceMatches, evidenceLabel } = await import("../src/components/engineering/testTargets.ts");
 
 test("candidate execution requires selection and identity binds every source hash", () => {
   assert.equal(canExecuteTarget("saved_snapshot"), true);
@@ -146,4 +146,37 @@ test("candidate queue request binds all hashes and does not send source content"
   assert.deepEqual(captured[0].body, {execution_target: "proposed_patch", request_id: "approval",
     expected_snapshot_id: "snapshot", runner: "pytest", timeout_seconds: 120, approval: "run", candidate: candidate.identity});
   assert.equal("proposed_code" in captured[0].body.candidate, false);
+});
+
+
+test("patch evidence requests are read-only and bind the full identity", async () => {
+  captured.length = 0;
+  const identity = { task_id: "task", relative_path: "dir/my file.py", snapshot_sha256: "a".repeat(64),
+    original_sha256: "b".repeat(64), proposed_sha256: "c".repeat(64) };
+  await getPatchEvidence("token", "project/one", "snapshot", identity);
+  const request = captured[0];
+  assert.equal(request.method, "GET");
+  assert.equal(request.authorization, "Bearer current-token");
+  assert.equal(request.url.pathname, "/api/v1/projects/project%2Fone/tests/patch-evidence");
+  assert.deepEqual(Object.fromEntries(request.url.searchParams), { snapshot_id: "snapshot", ...identity });
+  assert.equal(request.body, null);
+});
+
+test("patch evidence never matches another task, snapshot, project, path or hash", () => {
+  const candidate = { task_id: "task", relative_path: "sample.py", snapshot_sha256: "a".repeat(64),
+    original_sha256: "b".repeat(64), proposed_sha256: "c".repeat(64) };
+  const evidence = { project_id: "project", snapshot_id: "snapshot", candidate,
+    state: "failed", latest_attempt: null, verified_at: "2026-12-02T00:00:00Z" };
+  assert.equal(evidenceMatches(evidence, "project", "snapshot", candidate), true);
+  assert.equal(evidenceMatches(evidence, "other", "snapshot", candidate), false);
+  assert.equal(evidenceMatches(evidence, "project", "other", candidate), false);
+  for (const key of Object.keys(candidate)) {
+    assert.equal(evidenceMatches({...evidence, candidate: {...candidate, [key]: "different"}}, "project", "snapshot", candidate), false);
+  }
+  assert.equal(evidenceMatches({...evidence, candidate: null}, "project", "snapshot", candidate), false);
+  assert.match(evidenceLabel("failed"), /^Failed/);
+  assert.match(evidenceLabel("passed"), /^Passed/);
+  assert.match(evidenceLabel("inconclusive"), /^Inconclusive/);
+  assert.match(evidenceLabel("not_tested"), /^Not tested/);
+  assert.match(evidenceLabel("pending"), /pending/);
 });

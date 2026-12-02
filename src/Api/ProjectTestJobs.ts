@@ -59,6 +59,26 @@ export const getPatchCandidates = (token: string, projectId: string, after: stri
     { headers: { Authorization: `Bearer ${accessToken}` }, searchParams: after ? { after } : {} },
   ).json<CandidatePage>());
 
+export type EvidenceState = "not_tested" | "pending" | "passed" | "failed" | "inconclusive";
+export type EvidenceAttempt = Pick<ProjectTestJob, "id" | "runner" | "timeout_seconds" | "status" | "phase" |
+  "created_at" | "started_at" | "finished_at" | "exit_code" | "duration_ms" | "stdout_truncated" | "stderr_truncated">;
+export type PatchEvidence = {
+  project_id: string;
+  snapshot_id: string;
+  candidate: CandidateIdentity;
+  state: EvidenceState;
+  latest_attempt: EvidenceAttempt | null;
+  verified_at: string;
+};
+
+export const getPatchEvidence = (token: string, projectId: string, snapshotId: string, candidate: CandidateIdentity) =>
+  requestWithTokenRefresh(token, (accessToken) => apiClient.get(
+    `projects/${encodeURIComponent(projectId)}/tests/patch-evidence`, {
+      headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store",
+      searchParams: { snapshot_id: snapshotId, ...candidate },
+    },
+  ).json<PatchEvidence>());
+
 export type WorkerStatus = {
   availability: "online" | "offline" | "unknown";
   last_heartbeat_at: string | null;

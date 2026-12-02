@@ -1,4 +1,4 @@
-import type { CandidateIdentity, CandidatePage, PatchCandidate } from "../../Api/ProjectTestJobs";
+import type { CandidateIdentity, CandidatePage, PatchCandidate, PatchEvidence, EvidenceState } from "../../Api/ProjectTestJobs";
 
 export type ExecutionTarget = "saved_snapshot" | "proposed_patch";
 export const canExecuteTarget = (target: ExecutionTarget, hasCandidate = false) =>
@@ -29,3 +29,15 @@ export const candidateKey = (page: CandidatePage, item: PatchCandidate) =>
 
 export const revalidateSelection = (page: CandidatePage, selected: string) =>
   page.items.some((item) => candidateKey(page, item) === selected) ? selected : "";
+
+export const evidenceMatches = (evidence: PatchEvidence, projectId: string, snapshotId: string, identity: CandidateIdentity) =>
+  evidence.project_id === projectId && evidence.snapshot_id === snapshotId &&
+  Boolean(evidence.candidate) && sameCandidate(evidence.candidate, identity);
+
+export const evidenceLabel = (state: EvidenceState) => ({
+  not_tested: "Not tested for this exact proposal",
+  pending: "Latest matching attempt pending",
+  passed: "Passed · latest matching attempt",
+  failed: "Failed · latest matching attempt",
+  inconclusive: "Inconclusive · latest matching attempt",
+})[state];

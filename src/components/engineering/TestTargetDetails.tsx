@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import PatchTestEvidence from "./PatchTestEvidence";
 import { getProjectTestSnapshot, projectTestError } from "../../Api/Engineering";
 import { getPatchCandidates, type CandidatePage } from "../../Api/ProjectTestJobs";
 import { createWorkspaceRequestGuard } from "../../store/useWorkspaceStore";
@@ -90,6 +91,7 @@ const TestTargetDetails = ({ token, projectId, target, onCandidateChange, disabl
           <details><summary className="cursor-pointer text-app-accent">Full SHA-256 hashes</summary>
             <p>Snapshot: {page.snapshot_sha256}</p><p>Original: {item.original_sha256}</p><p>Proposed: {item.proposed_sha256}</p>
           </details>
+          <PatchTestEvidence key={candidateKey(page, item)} token={token} selection={selectCandidate(page, item)} />
         </div>}
         {cursor && <button type="button" className="btn" disabled={disabled} onClick={() => changePage(null)}>First page</button>}
         {page.next_after && <button type="button" className="btn" disabled={disabled} onClick={() => changePage(page.next_after)}>Next page</button>}
