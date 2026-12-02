@@ -61,11 +61,11 @@ const ProjectTestJobsPanel = ({ token, projectId, revision }: { token: string; p
       {worker.availability === "offline" ? "Worker heartbeat expired." : "No current worker heartbeat could be confirmed."}
       {" "}For local development, check Docker Desktop and run <code>python -B -m app.services.test_execution.worker</code> in an activated backend terminal.
     </p>}
-    <p className="mt-2 text-xs text-app-muted">Approved jobs run in a separate worker. Status and bounded output persist across refreshes.</p>
+    <p className="mt-2 text-xs text-app-muted">Approved saved-snapshot jobs run in a separate worker. Status and bounded output persist across refreshes.</p>
     {error && <p role="alert" className="mt-3 text-xs text-status-amber">{error}</p>}
     {loading ? <p role="status" className="mt-3 text-xs">Loading jobs…</p> : !jobs.length && <p className="mt-3 text-xs text-app-muted">No project test jobs on this page.</p>}
     <ul className="mt-3 space-y-3">{jobs.map((job) => <li key={job.id} className="rounded-lg border border-app-line p-3 text-xs">
-      <p>{job.runner} · {phaseLabel(job.phase, historyStale ? "unknown" : worker.availability)} · {new Date(job.created_at).toLocaleString()}</p>
+      <p>Saved snapshot · {job.runner} · {phaseLabel(job.phase, historyStale ? "unknown" : worker.availability)} · {new Date(job.created_at).toLocaleString()}</p>
       <p className="mt-1 text-app-muted">Queue wait: {queueTime(job.queue_wait_ms)}</p>
       <p className="mt-1 break-all text-app-muted">Snapshot: {job.snapshot_id}</p>
       <p className="mt-1 break-all text-app-muted">Job: {job.id}</p>

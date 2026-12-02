@@ -34,7 +34,7 @@ registerHooks({
     return nextLoad(url, context);
   },
 });
-const { submitProjectTestJob, listProjectTestJobs, cancelProjectTestJob, getWorkerStatus } = await import("../src/Api/ProjectTestJobs.ts");
+const { submitProjectTestJob, listProjectTestJobs, cancelProjectTestJob, getWorkerStatus, getPatchCandidates } = await import("../src/Api/ProjectTestJobs.ts");
 const { phaseLabel, pollTestStatus, queueTime } = await import("../src/components/engineering/testJobStatus.ts");
 
 test("worker status is an authenticated read scoped to the selected project", async () => {
@@ -85,7 +85,7 @@ test("queued approval preserves the request ID across retries and sends the appr
   }
   assert.equal(captured[0].url.pathname, "/api/v1/projects/project%2Fone%3Fx%3D%23/tests/jobs");
   assert.equal(captured[0].url.search, "");
-  assert.deepEqual(captured[0].body, { request_id: "same-request", expected_snapshot_id: "approved-snapshot", runner: "pytest", timeout_seconds: 120, approval: "run" });
+  assert.deepEqual(captured[0].body, { execution_target: "saved_snapshot", request_id: "same-request", expected_snapshot_id: "approved-snapshot", runner: "pytest", timeout_seconds: 120, approval: "run" });
   assert.deepEqual(captured[1].body, captured[0].body);
   assert.equal(captured[0].authorization, "Bearer current-token");
 });
@@ -104,4 +104,29 @@ test("queued cancellation encodes both project and job identifiers", async () =>
   assert.equal(captured[0].url.pathname, "/api/v1/projects/p%2Fq/tests/jobs/j%3F%2F%23/cancel");
   assert.equal(captured[0].method, "POST");
   assert.equal(captured[0].url.search, "");
+});
+
+
+test("patch candidates use an authenticated project-scoped GET and cursor", async () => {
+  captured.length = 0;
+  await getPatchCandidates("old-token", "project/one", "candidate-cursor");
+  assert.equal(captured[0].url.pathname, "/api/v1/projects/project%2Fone/tests/patch-candidates");
+  assert.equal(captured[0].method, "GET");
+  assert.equal(captured[0].authorization, "Bearer current-token");
+  assert.equal(captured[0].url.searchParams.get("after"), "candidate-cursor");
+  assert.equal(captured[0].body, null);
+});
+
+const { canExecuteTarget, candidateKey, revalidateSelection } = await import("../src/components/engineering/testTargets.ts");
+
+test("only saved snapshots can execute; candidate identity binds every source hash", () => {
+  assert.equal(canExecuteTarget("saved_snapshot"), true);
+  assert.equal(canExecuteTarget("proposed_patch"), false);
+  const item = { task_id: "task", title: "Fix", relative_path: "code.py", original_sha256: "original", proposed_sha256: "proposed", patch_status: "ready" };
+  const page = { project_id: "project", snapshot_id: "snapshot", snapshot_sha256: "hash", items: [item], next_after: null };
+  const key = candidateKey(page, item);
+  assert.equal(revalidateSelection(page, key), key);
+  for (const changed of [{ ...page, items: [] }, { ...page, project_id: "other" }, { ...page, snapshot_id: "new" }, { ...page, snapshot_sha256: "changed" }, { ...page, items: [{ ...item, proposed_sha256: "different" }] }]) {
+    assert.equal(revalidateSelection(changed, key), "");
+  }
 });

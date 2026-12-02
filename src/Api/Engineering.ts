@@ -25,6 +25,7 @@ export interface TestExecutionResult {
 }
 
 export type ProjectTestExecutionResult = Omit<TestExecutionResult, "workspace_root"> & {
+  execution_target: "saved_snapshot";
   project_id: string;
   snapshot_id: string;
 };
@@ -60,6 +61,7 @@ export const executeProjectTests = (
     apiClient.post(`projects/${encodeURIComponent(projectId)}/tests/run`, {
       headers: { Authorization: `Bearer ${validToken}` },
       json: {
+        execution_target: "saved_snapshot",
         expected_snapshot_id: expectedSnapshotId,
         runner,
         timeout_seconds: timeoutSeconds,

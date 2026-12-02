@@ -2,6 +2,8 @@ import NativeModal from "../components/accessibility/NativeModal";
 import { useEffect, useRef, useState } from "react";
 import { submitProjectTestJob } from "../Api/ProjectTestJobs";
 import ProjectTestJobsPanel from "../components/engineering/ProjectTestJobsPanel";
+import TestTargetDetails from "../components/engineering/TestTargetDetails";
+import { canExecuteTarget, type ExecutionTarget } from "../components/engineering/testTargets";
 import { Link } from "react-router-dom";
 import {
   Beaker, CheckCircle2, Clock3, ExternalLink,
@@ -49,6 +51,7 @@ const TestLabPage = () => {
   const activeId = useActiveProjectId();
   const [projects, setProjects] = useState<ActivatedProject[]>([]);
   const [projectId, setProjectId] = useState("");
+  const [target, setTarget] = useState<ExecutionTarget>("saved_snapshot");
   const [runner, setRunner] = useState<TestRunner>("pytest");
   const [timeout, setTimeoutValue] = useState(120);
   const [history, setHistory] = useState<TaskHistoryItem[]>([]);
@@ -59,7 +62,7 @@ const TestLabPage = () => {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [running, setRunning] = useState(false);
-  const [confirm, setConfirm] = useState<TestApproval | null>(null);
+  const [approval, setConfirm] = useState<TestApproval | null>(null);
   const [error, setError] = useState("");
   const [detailError, setDetailError] = useState("");
   const [reload, setReload] = useState(0);
@@ -68,6 +71,7 @@ const TestLabPage = () => {
   const [queueMessage, setQueueMessage] = useState("");
   const submitting = useRef(false);
   const selectedProject = projects.find((project) => project.id === projectId);
+  const confirm = approval && approval.projectId === projectId && canExecuteTarget(target) && approval.isCurrent() ? approval : null;
   const busy = preparing || running || confirm !== null;
 
   useEffect(() => {
@@ -130,7 +134,7 @@ const TestLabPage = () => {
   };
 
   const prepareRun = async () => {
-    if (!token || !selectedProject || busy || loading || !validTimeout(timeout)) return;
+    if (!canExecuteTarget(target) || !token || !selectedProject || busy || loading || !validTimeout(timeout)) return;
     const isCurrent = createWorkspaceRequestGuard();
     const project = selectedProject;
     setPreparing(true);
@@ -151,6 +155,7 @@ const TestLabPage = () => {
   };
 
   const runTests = async () => {
+    if (!canExecuteTarget(target) || confirm?.projectId !== projectId) return;
     if (!token || !confirm || running || preparing || !confirm.isCurrent()) return;
     if (submitting.current) return;
     submitting.current = true;
@@ -164,6 +169,9 @@ const TestLabPage = () => {
         const job = await submitProjectTestJob(token, approved.projectId, approved.requestId,
           approved.snapshot.snapshot_id, approved.runner, approved.timeout);
         if (!approved.isCurrent()) return;
+        if (job.execution_target !== "saved_snapshot" || job.project_id !== approved.projectId || job.snapshot_id !== approved.snapshot.snapshot_id || job.runner !== approved.runner) {
+          throw new Error("The returned job does not match the approved snapshot execution.");
+        }
         setQueueMessage(`Job ${job.id} submitted. Follow its current status and results in project test history.`);
         setJobsRevision((value) => value + 1);
         return;
@@ -173,7 +181,7 @@ const TestLabPage = () => {
         approved.runner, approved.timeout,
       );
       if (!approved.isCurrent()) return;
-      if (result.project_id !== approved.projectId || result.snapshot_id !== approved.snapshot.snapshot_id || result.runner !== approved.runner) {
+      if (result.execution_target !== "saved_snapshot" || result.project_id !== approved.projectId || result.snapshot_id !== approved.snapshot.snapshot_id || result.runner !== approved.runner) {
         throw new Error("The returned test result does not match the approved execution.");
       }
       setExecution({ ...result, projectName: approved.projectName });
@@ -221,26 +229,36 @@ const TestLabPage = () => {
             </div>
             <div className="space-y-4 p-4 sm:p-5">
               <label className="block text-xs font-semibold">Project
-                <select value={projectId} onChange={(e) => { setProjectId(e.target.value); setExecution(null); setError(""); setQueueMessage(""); }} disabled={busy || loading} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text">
+                <select value={projectId} onChange={(e) => { setProjectId(e.target.value); setConfirm(null); setTarget("saved_snapshot"); setExecution(null); setError(""); setQueueMessage(""); }} disabled={busy || loading} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text">
                   <option value="">{projects.length ? "Choose a project" : "No ready projects"}</option>
                   {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
                 </select>
               </label>
               {!loading && !projects.length && <p className="text-2xs text-app-muted">Select and activate a folder in <Link to="/repositories" className="text-app-accent">Repositories</Link> first.</p>}
+              <label className="block text-xs font-semibold">Execution target
+                <select value={target} onChange={(event) => {
+                  setTarget(event.target.value === "proposed_patch" ? "proposed_patch" : "saved_snapshot");
+                  setConfirm(null); setError(""); setQueueMessage("");
+                }} disabled={busy || loading} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text">
+                  <option value="saved_snapshot">Saved snapshot</option>
+                  <option value="proposed_patch">Proposed patch</option>
+                </select>
+              </label>
+              {token && selectedProject && <TestTargetDetails key={JSON.stringify([accountId, projectId, target, reload])} token={token} projectId={projectId} target={target} />}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block text-xs font-semibold">Test runner
-                  <select value={runner} onChange={(e) => setRunner(e.target.value as TestRunner)} disabled={busy} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text">
+                  <select value={runner} onChange={(e) => setRunner(e.target.value as TestRunner)} disabled={busy || !canExecuteTarget(target)} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text">
                     <option value="pytest">pytest</option><option value="npm">npm</option><option value="go">go</option>
                   </select>
                 </label>
                 <label className="block text-xs font-semibold">Timeout (seconds)
-                  <input type="number" min={1} max={600} aria-invalid={!validTimeout(timeout)} aria-describedby="test-timeout-hint" value={timeout} onChange={(e) => setTimeoutValue(Number(e.target.value))} disabled={busy} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text"/>
+                  <input type="number" min={1} max={600} aria-invalid={!validTimeout(timeout)} aria-describedby="test-timeout-hint" value={timeout} onChange={(e) => setTimeoutValue(Number(e.target.value))} disabled={busy || !canExecuteTarget(target)} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text"/>
                 </label>
               </div>
               <p id="test-timeout-hint" className="text-2xs text-app-muted">Choose 1–600 seconds for the sandbox command. Queue waiting time is separate. Missing dependencies are not downloaded automatically.</p>
-              <label className="flex items-start gap-2 text-xs text-app-muted"><input type="checkbox" checked={queueMode} disabled={busy} onChange={(event) => setQueueMode(event.target.checked)} />Run in the persistent worker queue (recommended). Clear only for local backend development with Docker installed.</label>
-              <button id="forgepath-run-tests" type="button" onClick={() => void prepareRun()} disabled={!token || !selectedProject || busy || loading || !validTimeout(timeout)} className="btn btn-primary disabled:opacity-50">
-                {preparing || running ? <LoaderCircle size={15} className="animate-spin"/> : <Play size={15}/>}{running ? "Submitting..." : preparing ? "Checking snapshot..." : queueMode ? "Queue tests" : "Run tests"}
+              <label className="flex items-start gap-2 text-xs text-app-muted"><input type="checkbox" checked={queueMode} disabled={busy || !canExecuteTarget(target)} onChange={(event) => setQueueMode(event.target.checked)} />Run in the persistent worker queue (recommended). Clear only for local backend development with Docker installed.</label>
+              <button id="forgepath-run-tests" type="button" onClick={() => void prepareRun()} disabled={!canExecuteTarget(target) || !token || !selectedProject || busy || loading || !validTimeout(timeout)} className="btn btn-primary disabled:opacity-50">
+                {preparing || running ? <LoaderCircle size={15} className="animate-spin"/> : <Play size={15}/>}{!canExecuteTarget(target) ? "Patch testing not available yet" : running ? "Submitting..." : preparing ? "Checking snapshot..." : queueMode ? "Queue tests" : "Run tests"}
               </button>
             </div>
           </section>
@@ -273,7 +291,7 @@ const TestLabPage = () => {
 
         <section className={panel}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-app-line p-4 sm:p-5">
-            <div><h2 className="text-[13px] font-bold">Execution results</h2><p className="mt-1 text-2xs text-app-muted">{execution ? "Latest manually executed suite" : running ? "Test execution in progress" : "Selected workflow checkpoint"}</p></div>
+            <div><h2 className="text-[13px] font-bold">Execution results</h2><p className="mt-1 text-2xs text-app-muted">{execution ? "Latest saved-snapshot test" : running ? "Test execution in progress" : "Selected workflow checkpoint"}</p></div>
             {!running && status && <span role="status" className={`inline-flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-2xs ${status === "passed" ? "border-status-green-line bg-status-green-bg text-status-green" : "border-status-amber-line bg-status-amber-bg text-status-amber"}`}>{status === "passed" ? <CheckCircle2 size={14}/> : <XCircle size={14}/>} {status}</span>}
           </div>
           {running ? <div role="status" className="flex items-center gap-3 p-5 text-xs text-app-muted"><LoaderCircle size={18} className="animate-spin"/>Waiting for isolated test execution to finish…</div> : execution ? <div className="space-y-4 p-4 sm:p-5">
@@ -287,7 +305,7 @@ const TestLabPage = () => {
         </section>
 
         {confirm && <NativeModal alert labelledBy="test-consent-title" describedBy="test-consent-description" onCancel={() => setConfirm(null)} returnFocusId="forgepath-run-tests">
-          <h2 id="test-consent-title" className="text-sm font-bold">Authorize test execution?</h2>
+          <h2 id="test-consent-title" className="text-sm font-bold">Authorize saved-snapshot test execution?</h2>
           {confirm.queued && <p className="mt-2 text-xs text-status-amber">This saves an approval for the separate Test Lab worker. Results will appear in project test history.</p>}
           {confirm.queued && error && <p role="alert" className="mt-2 text-xs text-status-amber">{error} Retry this approval to reuse the same request ID.</p>}
           <p id="test-consent-description" className="mt-3 text-xs leading-relaxed text-app-muted">Run <strong className="text-app-text">{confirm.runner}</strong> on <strong className="break-all text-app-text">{confirm.projectName}</strong> with a test timeout of {confirm.timeout} seconds. Only this saved snapshot will be executed.</p>

@@ -3,6 +3,7 @@ import { requestWithTokenRefresh } from "./AuthenticatedRequest";
 import type { TestRunner } from "./Engineering";
 
 export type ProjectTestJob = {
+  execution_target: "saved_snapshot";
   id: string;
   project_id: string;
   snapshot_id: string;
@@ -26,6 +27,29 @@ export type ProjectTestJob = {
 
 const base = (projectId: string) => `projects/${encodeURIComponent(projectId)}/tests/jobs`;
 
+export type PatchCandidate = {
+  task_id: string;
+  title: string;
+  relative_path: string;
+  original_sha256: string;
+  proposed_sha256: string;
+  patch_status: "ready" | "approved";
+};
+
+export type CandidatePage = {
+  project_id: string;
+  snapshot_id: string;
+  snapshot_sha256: string;
+  items: PatchCandidate[];
+  next_after: string | null;
+};
+
+export const getPatchCandidates = (token: string, projectId: string, after: string | null) =>
+  requestWithTokenRefresh(token, (accessToken) => apiClient.get(
+    `projects/${encodeURIComponent(projectId)}/tests/patch-candidates`,
+    { headers: { Authorization: `Bearer ${accessToken}` }, searchParams: after ? { after } : {} },
+  ).json<CandidatePage>());
+
 export type WorkerStatus = {
   availability: "online" | "offline" | "unknown";
   last_heartbeat_at: string | null;
@@ -43,7 +67,7 @@ export const submitProjectTestJob = (
 ): Promise<ProjectTestJob> => requestWithTokenRefresh(token, (accessToken) =>
   apiClient.post(base(projectId), {
     headers: { Authorization: `Bearer ${accessToken}` },
-    json: { request_id: requestId, expected_snapshot_id: snapshotId, runner, timeout_seconds: timeoutSeconds, approval: "run" },
+    json: { execution_target: "saved_snapshot", request_id: requestId, expected_snapshot_id: snapshotId, runner, timeout_seconds: timeoutSeconds, approval: "run" },
   }).json<ProjectTestJob>(),
 );
 
