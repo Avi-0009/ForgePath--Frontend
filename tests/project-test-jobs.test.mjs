@@ -206,3 +206,26 @@ test("historical analysis is rendered only for the selected job and exact snapsh
   }
   assert.equal(analysisMatchesJob(analysis, job, "other"), false);
 });
+
+
+const { previewFailureInvestigation, investigateTestFailure } = await import("../src/Api/ProjectTestJobs.ts");
+
+test("investigation preview sends only selected failure and exact paths, not source", async () => {
+  captured.length = 0;
+  const selection = { failure_name: "tests/test_cancel.py::test_cancel", additional_paths: ["stockroom/orders.py"] };
+  await previewFailureInvestigation("token", "p/a", "j/b", selection);
+  assert.equal(captured[0].url.pathname, "/api/v1/projects/p%2Fa/tests/jobs/j%2Fb/investigation-preview");
+  assert.equal(captured[0].method, "POST");
+  assert.equal(captured[0].authorization, "Bearer current-token");
+  assert.deepEqual(captured[0].body, selection);
+});
+
+test("AI investigation binds the explicit consent to the exact preview digest", async () => {
+  captured.length = 0;
+  const payload = { failure_name: "test.py::test_one", additional_paths: [], context_sha256: "a".repeat(64), approval: "investigate" };
+  await investigateTestFailure("token", "project", "job", payload);
+  assert.equal(captured[0].url.pathname, "/api/v1/projects/project/tests/jobs/job/investigation");
+  assert.equal(captured[0].method, "POST");
+  assert.deepEqual(captured[0].body, payload);
+  assert.equal(captured.length, 1);
+});

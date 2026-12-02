@@ -122,6 +122,36 @@ export const getTestJobAnalysis = (token: string, projectId: string, jobId: stri
     },
   ).json<JobAnalysis>());
 
+export type InvestigationSelection = { failure_name: string; additional_paths: string[] };
+export type InvestigationContext = {
+  project_id: string; job_id: string; snapshot_id: string; snapshot_sha256: string;
+  execution_target: ProjectTestJob["execution_target"]; candidate: CandidateIdentity | null;
+  failure_name: string; failure_detail: string; baseline_job_id: string | null; baseline_detail: string | null;
+  additional_paths: string[];
+  excerpts: { source_id: string; relative_path: string; version: ProjectTestJob["execution_target"]; text: string; truncated: boolean }[];
+};
+export type InvestigationPreview = { context: InvestigationContext; context_sha256: string };
+export type InvestigationResult = {
+  context_sha256: string; project_id: string; job_id: string; snapshot_id: string; failure_name: string;
+  provider: string; model_id: string; api_model: string;
+  diagnosis: { summary: string; likely_cause: string; patch_effect: string;
+    evidence: { source_id: string; quote: string }[]; files_to_inspect: string[];
+    recommended_checks: string[]; limitations: string[] };
+};
+export const previewFailureInvestigation = (token: string, projectId: string, jobId: string, selection: InvestigationSelection) =>
+  requestWithTokenRefresh(token, (accessToken) => apiClient.post(
+    `${base(projectId)}/${encodeURIComponent(jobId)}/investigation-preview`, {
+      headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store", retry: 0, json: selection,
+    },
+  ).json<InvestigationPreview>());
+export const investigateTestFailure = (token: string, projectId: string, jobId: string,
+  payload: InvestigationSelection & { context_sha256: string; approval: "investigate" }) =>
+  requestWithTokenRefresh(token, (accessToken) => apiClient.post(
+    `${base(projectId)}/${encodeURIComponent(jobId)}/investigation`, {
+      headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store", retry: 0, timeout: 270_000, json: payload,
+    },
+  ).json<InvestigationResult>());
+
 export type WorkerStatus = {
   availability: "online" | "offline" | "unknown";
   last_heartbeat_at: string | null;
