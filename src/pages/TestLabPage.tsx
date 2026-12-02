@@ -237,7 +237,7 @@ const TestLabPage = () => {
                   <input type="number" min={1} max={600} aria-invalid={!validTimeout(timeout)} aria-describedby="test-timeout-hint" value={timeout} onChange={(e) => setTimeoutValue(Number(e.target.value))} disabled={busy} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text"/>
                 </label>
               </div>
-              <p id="test-timeout-hint" className="text-2xs text-app-muted">Enter a whole number between 1 and 600 seconds. The backend runs a predefined test command. Missing dependencies are not downloaded automatically.</p>
+              <p id="test-timeout-hint" className="text-2xs text-app-muted">Choose 1–600 seconds for the sandbox command. Queue waiting time is separate. Missing dependencies are not downloaded automatically.</p>
               <label className="flex items-start gap-2 text-xs text-app-muted"><input type="checkbox" checked={queueMode} disabled={busy} onChange={(event) => setQueueMode(event.target.checked)} />Run in the persistent worker queue (recommended). Clear only for local backend development with Docker installed.</label>
               <button id="forgepath-run-tests" type="button" onClick={() => void prepareRun()} disabled={!token || !selectedProject || busy || loading || !validTimeout(timeout)} className="btn btn-primary disabled:opacity-50">
                 {preparing || running ? <LoaderCircle size={15} className="animate-spin"/> : <Play size={15}/>}{running ? "Submitting..." : preparing ? "Checking snapshot..." : queueMode ? "Queue tests" : "Run tests"}

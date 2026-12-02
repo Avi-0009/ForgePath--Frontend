@@ -269,6 +269,8 @@ FastAPI services, migrations, storage rules, and security tests live in `ForgePa
 
 ## Test Lab
 
+Project test history polls every five seconds after each response. It displays worker availability, the last heartbeat, queue wait, execution duration and recovery state. An offline or unknown worker leaves active execution unconfirmed. For a cleanup-blocked job, check Docker access on the worker host. A queued job can be cancelled before execution starts.
+
 Test Lab defaults to the persistent worker queue. Approved snapshot jobs are
 stored in PostgreSQL and appear in account-owned, paginated history with
 automatic refresh. The dedicated worker executes them, stores bounded output,

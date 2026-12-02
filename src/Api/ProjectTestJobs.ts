@@ -15,6 +15,8 @@ export type ProjectTestJob = {
   cancel_requested_at: string | null;
   exit_code: number | null;
   duration_ms: number | null;
+  queue_wait_ms: number;
+  phase: ProjectTestJob["status"] | "cleanup_blocked" | "awaiting_recovery" | "cancelling";
   stdout: string | null;
   stderr: string | null;
   stdout_truncated: boolean;
@@ -23,6 +25,17 @@ export type ProjectTestJob = {
 };
 
 const base = (projectId: string) => `projects/${encodeURIComponent(projectId)}/tests/jobs`;
+
+export type WorkerStatus = {
+  availability: "online" | "offline" | "unknown";
+  last_heartbeat_at: string | null;
+};
+
+export const getWorkerStatus = (token: string, projectId: string): Promise<WorkerStatus> =>
+  requestWithTokenRefresh(token, (accessToken) => apiClient.get(
+    `projects/${encodeURIComponent(projectId)}/tests/worker-status`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  ).json<WorkerStatus>());
 
 export const submitProjectTestJob = (
   token: string, projectId: string, requestId: string,

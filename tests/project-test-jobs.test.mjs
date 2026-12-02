@@ -34,7 +34,49 @@ registerHooks({
     return nextLoad(url, context);
   },
 });
-const { submitProjectTestJob, listProjectTestJobs, cancelProjectTestJob } = await import("../src/Api/ProjectTestJobs.ts");
+const { submitProjectTestJob, listProjectTestJobs, cancelProjectTestJob, getWorkerStatus } = await import("../src/Api/ProjectTestJobs.ts");
+const { phaseLabel, pollTestStatus, queueTime } = await import("../src/components/engineering/testJobStatus.ts");
+
+test("worker status is an authenticated read scoped to the selected project", async () => {
+  captured.length = 0;
+  await getWorkerStatus("token", "project/one");
+  assert.equal(captured[0].url.pathname, "/api/v1/projects/project%2Fone/tests/worker-status");
+  assert.equal(captured[0].method, "GET");
+  assert.equal(captured[0].authorization, "Bearer current-token");
+});
+
+test("queue duration and execution confidence use distinct fields", () => {
+  assert.equal(queueTime(292000), "4m 52s");
+  assert.equal(phaseLabel("queued", "online"), "queued");
+  assert.equal(phaseLabel("running", "online"), "Running");
+  for (const availability of ["unknown", "offline"]) {
+    assert.equal(phaseLabel("running", availability), "Execution unconfirmed");
+  }
+  assert.match(phaseLabel("cleanup_blocked", "online"), /Cleanup blocked/);
+  assert.match(phaseLabel("awaiting_recovery", "online"), /expired/);
+  assert.match(phaseLabel("cancelling", "online"), /Cancellation/);
+});
+
+test("polling waits for completion and stops on view disposal", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let count = 0;
+  let release;
+  const stop = pollTestStatus(() => {
+    count++;
+    return new Promise((resolve) => { release = resolve; });
+  });
+  t.mock.timers.tick(10000);
+  assert.equal(count, 1);
+  release();
+  await Promise.resolve();
+  t.mock.timers.tick(5000);
+  assert.equal(count, 2);
+  stop();
+  release();
+  await Promise.resolve();
+  t.mock.timers.tick(10000);
+  assert.equal(count, 2);
+});
 
 test("queued approval preserves the request ID across retries and sends the approved snapshot", async () => {
   captured.length = 0;

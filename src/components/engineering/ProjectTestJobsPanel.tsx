@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { cancelProjectTestJob, listProjectTestJobs, type ProjectTestJob } from "../../Api/ProjectTestJobs";
+import { cancelProjectTestJob, getWorkerStatus, listProjectTestJobs, type ProjectTestJob, type WorkerStatus } from "../../Api/ProjectTestJobs";
+import { phaseLabel, pollTestStatus, queueTime } from "./testJobStatus";
 import { engineeringError } from "../../Api/Engineering";
 import { createWorkspaceRequestGuard } from "../../store/useWorkspaceStore";
 
@@ -10,25 +11,30 @@ const ProjectTestJobsPanel = ({ token, projectId, revision }: { token: string; p
   const [pending, setPending] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [worker, setWorker] = useState<WorkerStatus>({ availability: "unknown", last_heartbeat_at: null });
+  const [historyStale, setHistoryStale] = useState(false);
 
   useEffect(() => {
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
     const isCurrent = createWorkspaceRequestGuard();
     const allowed = () => active && isCurrent();
-    const load = async () => {
-      try {
-        const rows = await listProjectTestJobs(token, projectId, offset);
-        if (allowed()) { setJobs(rows); setError(""); }
-      } catch (cause) {
-        const message = await engineeringError(cause);
+    const stop = pollTestStatus(async () => {
+      const [history, status] = await Promise.allSettled([
+        listProjectTestJobs(token, projectId, offset), getWorkerStatus(token, projectId),
+      ]);
+      if (!allowed()) return;
+      setWorker(status.status === "fulfilled" ? status.value : { availability: "unknown", last_heartbeat_at: null });
+      setHistoryStale(history.status === "rejected");
+      setLoading(false);
+      if (history.status === "fulfilled") {
+        setJobs(history.value);
+        setError("");
+      } else {
+        const message = await engineeringError(history.reason);
         if (allowed()) setError(message);
-      } finally {
-        if (allowed()) { setLoading(false); timer = setTimeout(() => void load(), 5000); }
       }
-    };
-    void load();
-    return () => { active = false; clearTimeout(timer); };
+    });
+    return () => { active = false; stop(); };
   }, [token, projectId, revision, offset, refresh]);
 
   const cancel = async (job: ProjectTestJob) => {
@@ -48,17 +54,25 @@ const ProjectTestJobsPanel = ({ token, projectId, revision }: { token: string; p
 
   return <section className="rounded-panel border border-app-line bg-app-panel p-4 sm:p-5">
     <h2 className="text-sm font-bold">Project test history</h2>
+    <p role="status" className="mt-2 text-xs">Worker {worker.availability}
+      {worker.last_heartbeat_at && <> · Last heartbeat {new Date(worker.last_heartbeat_at).toLocaleTimeString()}</>}
+    </p>
+    {worker.availability !== "online" && <p className="mt-1 break-words text-xs text-status-amber">
+      {worker.availability === "offline" ? "Worker heartbeat expired." : "No current worker heartbeat could be confirmed."}
+      {" "}For local development, check Docker Desktop and run <code>python -B -m app.services.test_execution.worker</code> in an activated backend terminal.
+    </p>}
     <p className="mt-2 text-xs text-app-muted">Approved jobs run in a separate worker. Status and bounded output persist across refreshes.</p>
     {error && <p role="alert" className="mt-3 text-xs text-status-amber">{error}</p>}
     {loading ? <p role="status" className="mt-3 text-xs">Loading jobs…</p> : !jobs.length && <p className="mt-3 text-xs text-app-muted">No project test jobs on this page.</p>}
     <ul className="mt-3 space-y-3">{jobs.map((job) => <li key={job.id} className="rounded-lg border border-app-line p-3 text-xs">
-      <p>{job.runner} · {job.status.replaceAll("_", " ")} · {new Date(job.created_at).toLocaleString()}</p>
+      <p>{job.runner} · {phaseLabel(job.phase, historyStale ? "unknown" : worker.availability)} · {new Date(job.created_at).toLocaleString()}</p>
+      <p className="mt-1 text-app-muted">Queue wait: {queueTime(job.queue_wait_ms)}</p>
       <p className="mt-1 break-all text-app-muted">Snapshot: {job.snapshot_id}</p>
       <p className="mt-1 break-all text-app-muted">Job: {job.id}</p>
       {job.status === "queued" && <p className="mt-1 text-app-muted">Waiting for the Test Lab worker. Check that it is running if this persists.</p>}
       {job.started_at && <p className="mt-1 text-app-muted">Started: {new Date(job.started_at).toLocaleString()}</p>}
       {job.finished_at && <p className="mt-1 text-app-muted">Finished: {new Date(job.finished_at).toLocaleString()}</p>}
-      {job.duration_ms !== null && <p className="mt-1 text-app-muted">Duration: {job.duration_ms} ms · Exit: {job.exit_code ?? "—"}</p>}
+      {job.duration_ms !== null && <p className="mt-1 text-app-muted">Execution: {job.duration_ms} ms · Exit: {job.exit_code ?? "—"}</p>}
       {job.cancel_requested_at && job.status === "running" && <p role="status" className="mt-2 text-app-muted">Cancellation requested; waiting for worker cleanup.</p>}
       {job.error_message && <p role="alert" className="mt-2 text-status-amber">{job.error_message}</p>}
       {(job.status === "queued" || job.status === "running") && !job.cancel_requested_at && <button type="button" className="btn mt-2" disabled={pending !== null} onClick={() => void cancel(job)}>Cancel job</button>}
