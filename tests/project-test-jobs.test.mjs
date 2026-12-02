@@ -34,7 +34,7 @@ registerHooks({
     return nextLoad(url, context);
   },
 });
-const { submitProjectTestJob, listProjectTestJobs, cancelProjectTestJob, getWorkerStatus, getPatchCandidates, submitCandidateTestJob, getPatchEvidence } = await import("../src/Api/ProjectTestJobs.ts");
+const { submitProjectTestJob, listProjectTestJobs, cancelProjectTestJob, getWorkerStatus, getPatchCandidates, submitCandidateTestJob, getPatchEvidence, getTestJobAnalysis } = await import("../src/Api/ProjectTestJobs.ts");
 const { phaseLabel, pollTestStatus, queueTime } = await import("../src/components/engineering/testJobStatus.ts");
 
 test("worker status is an authenticated read scoped to the selected project", async () => {
@@ -179,4 +179,30 @@ test("patch evidence never matches another task, snapshot, project, path or hash
   assert.match(evidenceLabel("inconclusive"), /^Inconclusive/);
   assert.match(evidenceLabel("not_tested"), /^Not tested/);
   assert.match(evidenceLabel("pending"), /pending/);
+});
+
+
+test("structured results are an authenticated read scoped to project and job", async () => {
+  captured.length = 0;
+  await getTestJobAnalysis("token", "project/one", "job/?#");
+  assert.equal(captured[0].url.pathname, "/api/v1/projects/project%2Fone/tests/jobs/job%2F%3F%23/analysis");
+  assert.equal(captured[0].method, "GET");
+  assert.equal(captured[0].authorization, "Bearer current-token");
+  assert.equal(captured[0].body, null);
+});
+
+const { analysisMatchesJob } = await import("../src/components/engineering/testResultAnalysis.ts");
+test("historical analysis is rendered only for the selected job and exact snapshot", () => {
+  const job = { id: "job", project_id: "project", snapshot_id: "snapshot", execution_target: "proposed_patch",
+    candidate: { snapshot_sha256: "hash" }, runner: "pytest", timeout_seconds: 120, status: "failed", finished_at: "finished" };
+  const analysis = { project_id: "project", snapshot_id: "snapshot", snapshot_sha256: "hash", execution_target: "proposed_patch",
+    report: { job_id: "job", runner: "pytest", timeout_seconds: 120, status: "failed", finished_at: "finished" }, comparison: {} };
+  assert.equal(analysisMatchesJob(analysis, job, "project"), true);
+  for (const change of [{project_id:"other"}, {snapshot_id:"other"}, {snapshot_sha256:"other"}, {execution_target:"saved_snapshot"}, {comparison:null}]) {
+    assert.equal(analysisMatchesJob({...analysis, ...change}, job, "project"), false);
+  }
+  for (const change of [{job_id:"other"}, {runner:"npm"}, {timeout_seconds:60}, {status:"passed"}, {finished_at:"other"}]) {
+    assert.equal(analysisMatchesJob({...analysis, report:{...analysis.report, ...change}}, job, "project"), false);
+  }
+  assert.equal(analysisMatchesJob(analysis, job, "other"), false);
 });

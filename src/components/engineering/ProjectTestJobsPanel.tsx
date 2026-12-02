@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import TestResultAnalysis from "./TestResultAnalysisPanel";
 import { cancelProjectTestJob, getWorkerStatus, listProjectTestJobs, type ProjectTestJob, type WorkerStatus } from "../../Api/ProjectTestJobs";
 import { phaseLabel, pollTestStatus, queueTime } from "./testJobStatus";
 import { engineeringError } from "../../Api/Engineering";
@@ -80,6 +81,7 @@ const ProjectTestJobsPanel = ({ token, projectId, revision }: { token: string; p
       {job.cancel_requested_at && job.status === "running" && <p role="status" className="mt-2 text-app-muted">Cancellation requested; waiting for worker cleanup.</p>}
       {job.error_message && <p role="alert" className="mt-2 text-status-amber">{job.error_message}</p>}
       {(job.status === "queued" || job.status === "running") && !job.cancel_requested_at && <button type="button" className="btn mt-2" disabled={pending !== null} onClick={() => void cancel(job)}>Cancel job</button>}
+      {job.status !== "queued" && job.status !== "running" && <TestResultAnalysis token={token} projectId={projectId} job={job} />}
       {job.stdout !== null && <div className="mt-3"><p className="text-app-muted">stdout{job.stdout_truncated ? " (truncated)" : ""}</p><pre tabIndex={0} className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap wrap-break-words rounded bg-app-bg p-2 font-mono text-2xs">{job.stdout || "(no output)"}</pre></div>}
       {job.stderr !== null && <div className="mt-3"><p className="text-app-muted">stderr{job.stderr_truncated ? " (truncated)" : ""}</p><pre tabIndex={0} className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap wrap-break-words rounded bg-app-bg p-2 font-mono text-2xs">{job.stderr || "(no output)"}</pre></div>}
     </li>)}</ul>

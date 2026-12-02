@@ -79,6 +79,49 @@ export const getPatchEvidence = (token: string, projectId: string, snapshotId: s
     },
   ).json<PatchEvidence>());
 
+export type ReportedCounts = Record<"passed" | "failed" | "skipped" | "errors" | "xfailed" | "xpassed" | "deselected" | "cancelled" | "todo", number>;
+export type TestSummary = {
+  state: "parsed" | "unavailable";
+  format: "pytest" | "node_test" | "go_packages" | null;
+  unit: "test" | "package" | null;
+  reason: string | null;
+  counts: ReportedCounts | null;
+  failures: { name: string; detail: string | null }[];
+  failure_list_complete: boolean;
+};
+export type RunReport = {
+  job_id: string;
+  status: ProjectTestJob["status"];
+  runner: TestRunner;
+  timeout_seconds: number;
+  finished_at: string | null;
+  summary: TestSummary;
+};
+export type JobAnalysis = {
+  project_id: string;
+  snapshot_id: string;
+  snapshot_sha256: string;
+  execution_target: ProjectTestJob["execution_target"];
+  report: RunReport;
+  comparison: {
+    state: "compared" | "no_baseline" | "unavailable";
+    reason: string | null;
+    baseline: RunReport | null;
+    delta: ReportedCounts | null;
+    failure_comparison_available: boolean;
+    resolved: string[];
+    introduced: string[];
+    persistent: { name: string; before: string | null; after: string | null; detail_status: "changed" | "same" | "unavailable" }[];
+  } | null;
+};
+
+export const getTestJobAnalysis = (token: string, projectId: string, jobId: string) =>
+  requestWithTokenRefresh(token, (accessToken) => apiClient.get(
+    `${base(projectId)}/${encodeURIComponent(jobId)}/analysis`, {
+      headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store",
+    },
+  ).json<JobAnalysis>());
+
 export type WorkerStatus = {
   availability: "online" | "offline" | "unknown";
   last_heartbeat_at: string | null;
