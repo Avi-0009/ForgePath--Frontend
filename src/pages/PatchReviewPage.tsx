@@ -9,7 +9,6 @@ import {
   FileDiff,
   GitPullRequest,
   Info,
-  ShieldCheck,
   X,
 } from "lucide-react";
 
@@ -377,11 +376,11 @@ const PatchReviewPage = () => {
         <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div className="min-w-0">
             <p className="mb-1.5 text-micro font-bold uppercase tracking-eyebrow text-app-dim">
-              PATCH REVIEW
+              WORKSPACE / PATCH REVIEW
             </p>
 
             <h1 className="font-manrope text-[28px] font-extrabold tracking-tight">
-              Review changes
+              Workspace patch review
             </h1>
 
             <p className="mt-1 max-w-170 text-[13px] leading-relaxed text-app-muted">
@@ -396,15 +395,7 @@ const PatchReviewPage = () => {
               Findings
             </Link>
 
-            <button
-              type="button"
-              disabled
-              title="Sandbox approval will be connected to the workflow approval API"
-              className="btn btn-primary disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <ShieldCheck size={15} aria-hidden="true" />
-              Approve for sandbox
-            </button>
+            <Link to="/tasks" className="btn btn-primary">Uploaded project tasks</Link>
           </div>
         </header>
 
@@ -418,8 +409,8 @@ const PatchReviewPage = () => {
 
           <p className="text-xs leading-relaxed text-status-amber">
             <strong>Proposal only.</strong> Reviewing this diff
-            does not modify a source file. Sandbox approval and
-            final source-write approval are separate actions.
+            leaves the workspace file unchanged. For uploaded folders, review the
+            proposal in Tasks and select its exact revision in Test Lab.
           </p>
         </div>
 
@@ -588,15 +579,7 @@ const PatchReviewPage = () => {
                     Reject proposal
                   </button>
 
-                  <button
-                    type="button"
-                    disabled
-                    title="Sandbox approval is not yet connected"
-                    className="btn btn-primary disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <ShieldCheck size={14} aria-hidden="true" />
-                    Approve for sandbox
-                  </button>
+                  <Link to="/test-lab" className="btn">Open project Test Lab</Link>
                 </div>
               </div>
             </section>

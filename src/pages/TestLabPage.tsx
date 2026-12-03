@@ -8,7 +8,7 @@ import { canExecuteTarget, sameCandidate, type ExecutionTarget, type SelectedCan
 import { Link } from "react-router-dom";
 import {
   Beaker, CheckCircle2, Clock3, ExternalLink,
-  LoaderCircle, Play, RefreshCw, ShieldAlert, Terminal, XCircle,
+  LoaderCircle, Play, RefreshCw, Terminal, XCircle,
 } from "lucide-react";
 
 import { listProjects, type ActivatedProject } from "../Api/ProjectActivation";
@@ -236,10 +236,6 @@ const TestLabPage = () => {
           <button className="btn" type="button" onClick={refresh} disabled={!token || loading || busy}><RefreshCw size={14} className={loading ? "animate-spin" : ""}/>Refresh</button>
         </header>
 
-        <div className="flex gap-3 rounded-callout border border-status-amber-line bg-status-amber-bg p-4 text-xs text-status-amber">
-          <ShieldAlert size={18} className="shrink-0"/>
-          <p><strong>Execution requires consent.</strong> Tests execute the selected saved snapshot or proposed patch in a disposable offline sandbox. Only included source files and available runtime dependencies can be used. Save a new snapshot if your local files have changed.</p>
-        </div>
 
         {error && <div role="alert" className="rounded-lg border border-status-amber-line bg-status-amber-bg p-3 text-xs text-status-amber">{error}</div>}
 
@@ -247,7 +243,7 @@ const TestLabPage = () => {
           <section className={panel}>
             <div className="border-b border-app-line p-4 sm:p-5">
               <h2 className="text-[13px] font-bold">Run a test suite</h2>
-              <p className="mt-1 text-2xs text-app-muted">Project snapshot · isolated execution · explicit approval</p>
+              <p className="mt-1 text-xs text-app-muted">You approve the exact target before execution. The offline sandbox uses saved files and installed dependencies. Re-snapshot to include local edits.</p>
             </div>
             <div className="space-y-4 p-4 sm:p-5">
               <label className="block text-xs font-semibold">Project
@@ -286,7 +282,7 @@ const TestLabPage = () => {
           </section>
 
           <aside className={panel}>
-            <div className="border-b border-app-line p-4 sm:p-5"><h2 className="text-[13px] font-bold">Workflow test history</h2><p className="mt-1 text-2xs text-app-muted">Most recent agent runs · checkpoint evidence</p></div>
+            <div className="border-b border-app-line p-4 sm:p-5"><h2 className="text-[13px] font-bold">Legacy agent test history</h2><p className="mt-1 text-2xs text-app-muted">Results recorded at workspace workflow checkpoints</p></div>
             <div className="p-4 sm:p-5">
               <label className="block text-2xs text-app-muted">Select agent run
                 <select value={selectedId} onChange={(e) => { setSelectedId(e.target.value); setSelectedDetail(null); setLoadingDetail(true); }} disabled={!history.length} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs text-app-text">

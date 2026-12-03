@@ -269,15 +269,20 @@ const ProjectWorkflowQueueContent = ({ mode, token, userId }: {
       {pending && (
         <NativeModal alert labelledBy="project-decision-title" describedBy="project-decision-description" onCancel={() => setPending(null)}>
             <h3 id="project-decision-title" className="text-sm font-bold">
-              Confirm {pending.decision} {pending.item.pending_decision} decision
+              {pending.decision === "approved" ? "Approve" : pending.decision === "dismissed" ? "Dismiss" : "Reject"} this {pending.item.pending_decision}?
             </h3>
             <p id="project-decision-description" className="mt-3 text-xs text-app-muted">
-              Task: {pending.item.task.title}. This records a decision only; it does not
-              generate AI output, execute commands, or modify source files.
+              Record this decision for {pending.item.project_name}. Generating changes, testing them,
+              and writing local files each require a separate action.
             </p>
-            <p className="mt-2 text-micro text-app-dim">
-              Snapshot: {pending.item.task.snapshot_id}
-            </p>
+            <dl className="my-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-md border border-app-line p-3 text-xs">
+              <dt>Task</dt><dd className="break-words">{pending.item.task.title}</dd>
+              <dt>File</dt><dd className="break-all font-mono">{pending.item.task.path}</dd>
+              <dt>Snapshot</dt><dd className="break-all font-mono">{pending.item.task.snapshot_id}</dd>
+              {pending.item.pending_decision === "patch" && pending.item.task.patch && <>
+                <dt>Patch SHA-256</dt><dd className="break-all font-mono">{pending.item.task.patch.proposed_sha256}</dd>
+              </>}
+            </dl>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <button type="button" data-safe-focus className="btn" onClick={() => setPending(null)}>Cancel</button>
               <button type="button" className="btn btn-primary" disabled={busy}

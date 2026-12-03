@@ -11,7 +11,11 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) || !['http:', '
   throw new Error('FORGEPATH_AUDIT_URL must point to a local ForgePath development server.');
 }
 const routes = ['/', '/tasks', '/repositories', '/runs', '/intel', '/investigation', '/patch-review', '/test-lab', '/approvals', '/settings', '/profile', '/workspace'];
-const sizes = [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }];
+const sizes = [
+  { width: 320, height: 640 }, { width: 390, height: 844 }, { width: 768, height: 1024 },
+  { width: 1280, height: 720 }, { width: 1366, height: 768 }, { width: 1440, height: 900 },
+  { width: 1920, height: 1080 }, { width: 2560, height: 1440 },
+];
 const rows = [];
 const browser = await chromium.launch({ headless: false });
 const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: sizes[1] });

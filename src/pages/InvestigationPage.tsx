@@ -493,7 +493,7 @@ const InvestigationPage = () => {
         )}
 
         {/* Prototype's two-column report */}
-        <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-home">
+        <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(17rem,1fr)]">
           <section className={panelClass}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-app-line px-4 py-4 sm:px-5">
               <div>

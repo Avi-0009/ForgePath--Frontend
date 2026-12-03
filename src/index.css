@@ -63,9 +63,9 @@
   --color-callout-strong: #eff8e6;
 
   /* Geometry */
-  --radius-panel: 14px;
-  --radius-callout: 10px;
-  --shadow-panel: 0 16px 44px rgba(0, 0, 0, 0.2);
+  --radius-panel: 8px;
+  --radius-callout: 6px;
+  --shadow-panel: 0 1px 3px rgba(0, 0, 0, 0.16);
 
   /* Typography */
   --font-sans: 'DM Sans', sans-serif;

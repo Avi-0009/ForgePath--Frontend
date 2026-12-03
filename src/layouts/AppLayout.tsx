@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { X } from "lucide-react";
 import Sidebar from "../components/layout/Sidebar";
@@ -54,7 +54,9 @@ const AppLayout = () => {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <AppHeader key={location.pathname} onOpenMenu={() => setIsSidebarOpen(true)} isMenuOpen={isSidebarOpen} />
         <main ref={mainRef} id="forgepath-main-content" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-auto overscroll-contain">
-          <Outlet />
+          <Suspense fallback={<p className="p-5 text-sm text-app-muted" role="status">Loading page…</p>}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

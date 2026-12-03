@@ -17,9 +17,7 @@ import RepositoriesPage from "./pages/RepositoriesPage";
 import TasksPage from "./pages/TasksPage";
 import AgentRunsPage from "./pages/AgentRunsPage";
 import CodeIntelligencePage from "./pages/CodeIntelligencePage";
-import InvestigationPage from "./pages/InvestigationPage";
-import PatchReviewPage from "./pages/PatchReviewPage";
-import TestLabPage from "./pages/TestLabPage";
+import { lazy } from "react";
 import ApprovalsPage from "./pages/ApprovalsPage";
 import NotFoundPage from "./pages/NotFoundPage";
 
@@ -28,6 +26,10 @@ import {
   ACCOUNT_ROUTES,
   canAccessProtectedRoute,
 } from "./routing/accountRoutes";
+
+const InvestigationPage = lazy(() => import("./pages/InvestigationPage"));
+const PatchReviewPage = lazy(() => import("./pages/PatchReviewPage"));
+const TestLabPage = lazy(() => import("./pages/TestLabPage"));
 
 const PublicOnlyRoute = () => {
   const isAuthenticated = useAuthStore(
