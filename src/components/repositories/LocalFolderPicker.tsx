@@ -1,3 +1,4 @@
+import { CopyableOutput } from "../shared/CopyableOutput";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import NativeModal from "../accessibility/NativeModal";
@@ -7,6 +8,8 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock3,
+  BookOpen,
+  Ellipsis,
   FileCode2,
   Folder,
   FolderOpen,
@@ -30,7 +33,8 @@ import {
   type ProjectReview,
   type SnapshotReceipt,
 } from "../../Api/ProjectActivation";
-import { collectLocalSnapshot } from "./LocalSnapshot";
+import { collectLocalSnapshot, computeSnapshotSha256 } from "./LocalSnapshot";
+import { verifyAndRememberLocalFolder } from "./ReconnectLocalFolder";
 import {
   folderPermission,
   forgetFolder,
@@ -231,6 +235,8 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
   const [availability, setAvailability] = useState<Record<string, SnapshotAvailability>>({});
   const [availabilityRevision, setAvailabilityRevision] = useState(0);
   const [recoveryProjectId, setRecoveryProjectId] = useState<string | null>(null);
+  const reconnectingRef = useRef(false);
+  const [reconnectNotice, setReconnectNotice] = useState<{ error: boolean; message: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ActivatedProject | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -319,6 +325,11 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
   const savedFolders = userId && savedData?.userId === userId
     ? savedData.folders
     : [];
+  const unlinkedSavedFolders = projectsLoading || ownedProjectsData?.userId !== userId
+    ? []
+    : projectsError
+      ? savedFolders
+      : savedFolders.filter((folder) => !ownedProjects.some((project) => project.id === folder.projectId));
 
   useEffect(() => {
     if (!userId || !token) return;
@@ -730,6 +741,46 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
     }
   };
 
+  const reconnectLocalFolder = async (projectId: string) => {
+    if (!token || !userId || loading || deletingRef.current || reconnectingRef.current) return;
+    const guard = createWorkspaceRequestGuard();
+    const picker = (window as BrowserWithPicker).showDirectoryPicker;
+    setReconnectNotice(null);
+    if (!picker || !window.isSecureContext) {
+      setReconnectNotice({ error: true, message: "Use a supported browser on localhost or HTTPS to reconnect a folder." });
+      return;
+    }
+    reconnectingRef.current = true;
+    setLoading(true);
+    try {
+      // The picker must be invoked directly from the user gesture, before any await.
+      const handle = await picker.call(window, { id: "forgepath-local-repository", mode: "read" });
+      if (!guard()) return;
+      const verified = await verifyAndRememberLocalFolder(projectId, {
+        readSnapshot: () => getProjectTestSnapshot(token, projectId),
+        hashFolder: async () => computeSnapshotSha256((await collectLocalSnapshot(handle)).files),
+        remember: () => saveFolder(userId, projectId, handle),
+        isCurrent: guard,
+      });
+      if (!guard()) return;
+      const id = `${userId}:${projectId}`;
+      setSavedData((previous) => ({
+        userId,
+        folders: [{ id, userId, projectId, folderName: handle.name, handle },
+          ...(previous?.userId === userId ? previous.folders : []).filter((folder) => folder.projectId !== projectId)],
+        permissions: { ...(previous?.userId === userId ? previous.permissions : {}), [id]: "granted" },
+      }));
+      setReconnectNotice({ error: false, message: `Local folder reconnected to snapshot ${verified.snapshot_id.slice(0, 8)}. No snapshot uploaded and no AI review started.` });
+    } catch (cause) {
+      if (!guard()) return;
+      if (cause instanceof DOMException && cause.name === "AbortError") return;
+      setReconnectNotice({ error: true, message: cause instanceof Error ? cause.message : "Unable to reconnect the local folder." });
+    } finally {
+      reconnectingRef.current = false;
+      if (guard()) setLoading(false);
+    }
+  };
+
   const openFolder = async (restoreId?: string) => {
     if (loading || deletingRef.current) return;
     const guard = createWorkspaceRequestGuard();
@@ -1000,6 +1051,11 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
             <span>Automatic project restoration is {restoreLastProject ? "enabled" : "disabled (default)"}. </span>
             <Link to="/settings#workspace-startup" className="font-semibold text-app-accent underline underline-offset-2">Manage startup preferences</Link>
           </div>
+          {reconnectNotice && (
+            <p role={reconnectNotice.error ? "alert" : "status"} className={`mt-3 text-xs ${reconnectNotice.error ? "text-status-amber" : "text-status-green"}`}>
+              {reconnectNotice.message}
+            </p>
+          )}
           {projectsLoading ? (
             <p role="status" className="mt-3 flex items-center gap-2 text-2xs text-app-muted">
               <LoaderCircle size={13} className="animate-spin" />
@@ -1014,7 +1070,8 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
               No saved sessions yet. Open a local folder and confirm its first snapshot to create one.
             </p>
           ) : (
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <div role="region" aria-label="Scrollable project sessions" tabIndex={0}
+              className="mt-3 max-h-[min(32rem,65dvh)] divide-y divide-app-line overflow-y-auto overscroll-contain rounded-lg border border-app-line bg-app-bg [scrollbar-gutter:stable] focus-visible:outline-2 focus-visible:outline-app-accent">
               {ownedProjects.map((project) => {
                 const isActive = project.id === activeProjectId;
                 const snapshotState = availability[project.id] ?? "checking";
@@ -1025,89 +1082,128 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
                   (folder) => folder.projectId === project.id,
                 );
                 return (
-                  <article
-                    key={project.id}
-                    className={`rounded-md border p-3 ${
-                      isActive
-                        ? "border-status-green-line bg-status-green-bg"
-                        : "border-app-line bg-app-bg"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h4 className="truncate text-xs font-semibold text-app-text">
-                          {project.name}
-                        </h4>
-                        <p className="mt-1 flex items-center gap-1 text-micro text-app-muted">
-                          <Clock3 size={11} aria-hidden="true" />
-                          Updated {new Date(project.updated_at).toLocaleString()}
+                  <article key={project.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <BookOpen size={17} className="mt-0.5 shrink-0 text-app-muted" aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <h4 className="wrap-break-word text-sm font-semibold text-app-accent">
+                            {project.name}
+                          </h4>
+                          <span className="rounded-full border border-app-line px-2 py-0.5 text-micro text-app-muted">Private</span>
+                        </div>
+                        <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 wrap-break-word text-2xs text-app-muted">
+                          <span>{savedFolder ? `Local folder: ${savedFolder.folderName}` : "Local folder not connected"}</span>
+                          {savedFolder && <span className="text-micro text-app-dim">
+                            · {savedData?.permissions[savedFolder.id] === "granted" ? "Permission available" : "Permission must be confirmed"}
+                          </span>}
                         </p>
+                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-micro text-app-muted">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${snapshotState === "ready" ? "bg-status-green" : "bg-app-dim"}`} />
+                            {snapshotLabel}
+                          </span>
+                          {isActive && snapshotState === "ready" && <span className="font-medium text-status-green">Active session</span>}
+                          <span className="inline-flex items-center gap-1">
+                            <Clock3 size={11} aria-hidden="true" />
+                            Updated {new Date(project.updated_at).toLocaleString()}
+                          </span>
+                        </div>
                       </div>
-                      <span className="max-w-[48%] wrap-break-words rounded border border-app-line px-1.5 py-0.5 text-micro text-app-muted">
-                        {snapshotLabel}
-                      </span>
                     </div>
 
-                    <p className="mt-2 text-micro text-app-dim">
-                      {savedFolder
-                        ? `Local folder remembered in this browser: ${savedFolder.folderName}`
-                        : "Reconnect the original local folder when you need local file access."}
-                    </p>
-
-                    <div className="mt-3 flex flex-wrap gap-2">
+                    <div className="flex shrink-0 flex-wrap items-start gap-2 sm:justify-end">
                       {snapshotState === "missing" ? (
-                        <button type="button" disabled={loading || deleting} className="btn flex-1 text-xs"
+                        <button type="button" disabled={loading || deleting} className="btn text-xs"
                           onClick={() => void openFolder(project.id)}>{project.status === "created" ? "Attach folder" : "Restore snapshot"}</button>
                       ) : snapshotState === "unavailable" ? (
-                        <button type="button" disabled={loading || deleting} className="btn flex-1 text-xs"
+                        <button type="button" disabled={loading || deleting} className="btn text-xs"
                           onClick={() => setAvailabilityRevision((value) => value + 1)}>Retry availability</button>
-                      ) : (
-                        <button type="button" disabled={loading || deleting || isActive || snapshotState !== "ready"}
-                          onClick={() => void openProjectSession(project.id)} className="btn flex-1 text-xs disabled:opacity-50">
-                          {isActive && snapshotState === "ready" ? "Active session" : "Open session"}
+                      ) : !(isActive && snapshotState === "ready") && (
+                        <button type="button" disabled={loading || deleting || snapshotState !== "ready"}
+                          onClick={() => void openProjectSession(project.id)} className="btn text-xs disabled:opacity-50">
+                          Open session
                         </button>
                       )}
-                      <button type="button" disabled={loading || deleting} className="btn text-xs text-status-red"
-                        aria-label={`Delete ${project.name} (${project.id.slice(0, 8)})`}
-                        onClick={() => { setDeleteError(""); setDeleteTarget(project); }}>Delete</button>
+                      {snapshotState === "ready" && (
+                        <button type="button" disabled={loading || deleting} className="btn text-xs"
+                          aria-label={`Reconnect local folder for ${project.name} (${project.id.slice(0, 8)})`}
+                          onClick={() => void reconnectLocalFolder(project.id)}>
+                          <FolderOpen size={13} aria-hidden="true" /> Reconnect local folder
+                        </button>
+                      )}
+                      <details className="relative" onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          event.currentTarget.removeAttribute("open");
+                          event.currentTarget.querySelector("summary")?.focus();
+                        }
+                      }}>
+                        <summary className="btn ml-auto w-fit cursor-pointer list-none text-xs [&::-webkit-details-marker]:hidden"
+                          aria-label={`More actions for ${project.name}`} title="More actions">
+                          <Ellipsis size={16} aria-hidden="true" />
+                        </summary>
+                        <div className="mt-1 min-w-44 rounded-md border border-app-line bg-app-panel2 p-1">
+                          {savedFolder && (
+                            <>
+                              <button type="button" disabled={loading || deleting}
+                                className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs text-app-text hover:bg-app-panel3 disabled:opacity-50"
+                                aria-label={`Open remembered folder for ${project.name}`}
+                                onClick={(event) => {
+                                  const details = event.currentTarget.closest("details");
+                                  details?.removeAttribute("open");
+                                  details?.querySelector("summary")?.focus();
+                                  void reopenSavedFolder(savedFolder);
+                                }}>
+                                {savedData?.permissions[savedFolder.id] === "granted" ? "Open remembered folder" : "Restore folder permission"}
+                              </button>
+                              <button type="button" disabled={loading || deleting}
+                                className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs text-app-text hover:bg-app-panel3 disabled:opacity-50"
+                                aria-label={`Disconnect local folder for ${project.name}`}
+                                onClick={(event) => {
+                                  const details = event.currentTarget.closest("details");
+                                  details?.removeAttribute("open");
+                                  details?.querySelector("summary")?.focus();
+                                  void disconnectSavedFolder(savedFolder);
+                                }}>
+                                Disconnect local folder
+                              </button>
+                              <div className="my-1 border-t border-app-line" />
+                            </>
+                          )}
+                          <button type="button" disabled={loading || deleting} className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs text-status-red hover:bg-app-panel3 disabled:opacity-50"
+                            aria-label={`Delete ${project.name} (${project.id.slice(0, 8)})`}
+                            onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setDeleteError(""); setDeleteTarget(project); }}>
+                            Delete repository
+                          </button>
+                        </div>
+                      </details>
                     </div>
                   </article>
                 );
               })}
             </div>
           )}
+          {unlinkedSavedFolders.length > 0 && (
+            <div className="mt-3 rounded-md border border-app-line p-3" aria-label="Other remembered folder references">
+              <h4 className="text-xs font-semibold text-app-text">{projectsError ? "Remembered folders (sessions unavailable)" : "Unlinked folder references"}</h4>
+              <p className="mt-1 text-micro text-app-muted">These references are not shown in the repository list. Disconnect only forgets the browser reference; it does not delete files or projects.</p>
+              <div className="mt-2 space-y-2">
+                {unlinkedSavedFolders.map((folder) => (
+                  <div key={folder.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="min-w-0 wrap-break-word text-xs text-app-muted">{folder.folderName}</span>
+                    <div className="flex flex-wrap gap-2">
+                      {projectsError && <button type="button" className="btn text-xs" disabled={loading || deleting}
+                        onClick={() => void reopenSavedFolder(folder)}>Open remembered folder</button>}
+                      <button type="button" className="btn text-xs" disabled={loading || deleting}
+                        onClick={() => void disconnectSavedFolder(folder)}>Disconnect</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
-        {savedFolders.length > 0 && (
-          <section className="mb-4 rounded-lg border border-app-line bg-app-panel2 p-3" aria-label="Remembered local folders">
-            <h3 className="text-xs font-semibold text-app-text">Your saved folders</h3>
-            <p className="mt-1 text-2xs text-app-muted">
-              Handles are kept in this browser. ForgePath checks permission before reading files.
-            </p>
-            <div className="mt-3 space-y-2">
-              {savedFolders.map((folder) => (
-                <div key={folder.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-app-line p-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-medium text-app-text">{folder.folderName}</p>
-                    <p className="text-micro text-app-muted">
-                      {savedData?.permissions[folder.id] === "granted" ? "Permission available" : "Permission must be confirmed"}
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <button type="button" className="btn text-xs" disabled={loading}
-                      onClick={() => void reopenSavedFolder(folder)}>
-                      {savedData?.permissions[folder.id] === "granted" ? "Open" : "Reconnect"}
-                    </button>
-                    <button type="button" className="btn text-xs" disabled={loading}
-                      onClick={() => void disconnectSavedFolder(folder)}>
-                      Disconnect
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
         <div className="mb-4 flex items-start gap-2 rounded-lg border border-status-blue-line bg-status-blue-bg p-3">
           <LockKeyhole
             size={16}
@@ -1238,9 +1334,9 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
                   </p>
                 </div>
 
-                <pre className="max-h-96 overflow-auto whitespace-pre p-3 font-mono text-2xs leading-5 text-app-mono-text">
+                <CopyableOutput text={preview} label="source preview"><pre className="max-h-96 overflow-auto whitespace-pre p-3 font-mono text-2xs leading-5 text-app-mono-text">
                   <code>{preview}</code>
-                </pre>
+                </pre></CopyableOutput>
               </section>
             )}
 
@@ -1424,9 +1520,9 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
             </p>
             {review.error_message && <p role="alert" className="mt-2 text-2xs text-status-amber">{review.error_message}</p>}
             {review.result_text && (
-              <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-lg border border-app-line bg-app-bg p-3 font-mono text-2xs leading-relaxed text-app-text">
+              <CopyableOutput text={review.result_text} label="review report"><pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-lg border border-app-line bg-app-bg p-3 font-mono text-2xs leading-relaxed text-app-text">
                 {review.result_text}
-              </pre>
+              </pre></CopyableOutput>
             )}
           </section>
         )}

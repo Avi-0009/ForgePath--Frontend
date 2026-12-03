@@ -1,3 +1,4 @@
+import { CopyableOutput } from "../shared/CopyableOutput";
 import NativeModal from "../accessibility/NativeModal";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -224,9 +225,9 @@ const ProjectWorkflowQueueContent = ({ mode, token, userId }: {
                     <div className="rounded-md border border-app-line p-3">
                       <h3 className="font-semibold text-app-text">Patch proposal</h3>
                       <p className="mt-2">{task.patch.summary}</p>
-                      <pre className="mt-2 max-h-72 overflow-auto whitespace-pre bg-app-bg p-3 font-mono text-2xs">
+                      <CopyableOutput text={task.patch.diff} label="patch diff"><pre className="mt-2 max-h-72 overflow-auto whitespace-pre bg-app-bg p-3 font-mono text-2xs">
                         {task.patch.diff}
-                      </pre>
+                      </pre></CopyableOutput>
                     </div>
                   )}
                   <p className="text-micro text-app-dim">ID: {task.id} · Snapshot: {task.snapshot_id}</p>

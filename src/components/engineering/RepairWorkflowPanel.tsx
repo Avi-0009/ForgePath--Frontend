@@ -1,3 +1,4 @@
+import { CopyableOutput } from "../shared/CopyableOutput";
 import { useEffect, useRef, useState } from "react";
 import { approveTestRepair, generateTestRepair, getRepairState, type ProjectTestJob, type RepairState } from "../../Api/ProjectTestJobs";
 import { projectTestError } from "../../Api/Engineering";
@@ -79,7 +80,7 @@ const RepairWorkflowPanel = ({ token, projectId, job }: { token: string; project
         <p>{state.investigation.result.diagnosis.summary}</p><p>{state.investigation.result.diagnosis.likely_cause}</p>
         <p className="break-all text-app-muted">Context SHA-256: {state.investigation.result.context_sha256}</p>
         <details><summary className="cursor-pointer text-app-accent">Exact repair context to send to AI</summary>
-          <pre tabIndex={0} className="max-h-72 overflow-auto whitespace-pre-wrap wrap-break-words rounded bg-app-bg p-2 font-mono text-2xs">{JSON.stringify({ context: state.investigation.context, diagnosis: state.investigation.result.diagnosis }, null, 2)}</pre>
+          <CopyableOutput text={JSON.stringify({ context: state.investigation.context, diagnosis: state.investigation.result.diagnosis }, null, 2)} label="repair context"><pre tabIndex={0} className="max-h-72 overflow-auto whitespace-pre-wrap wrap-break-words rounded bg-app-bg p-2 font-mono text-2xs">{JSON.stringify({ context: state.investigation.context, diagnosis: state.investigation.result.diagnosis }, null, 2)}</pre></CopyableOutput>
         </details>
         {state.can_generate && <>
           <p className="text-status-amber">This is a separate billable AI request with the displayed source and saved diagnosis. The old proposal and test evidence will be archived; the revised proposal will require fresh testing.</p>
@@ -92,9 +93,9 @@ const RepairWorkflowPanel = ({ token, projectId, job }: { token: string; project
         <p className="font-semibold">Current repair proposal · {state.patch_status}</p>
         <p>{state.current_patch.summary}</p>
         <p className="break-all text-app-muted">SHA-256: {state.current_patch.proposed_sha256}</p>
-        <pre tabIndex={0} className="max-h-80 overflow-auto whitespace-pre rounded bg-app-bg p-2 font-mono text-2xs">{state.current_patch.diff}</pre>
+        <CopyableOutput text={state.current_patch.diff} label="current repair diff"><pre tabIndex={0} className="max-h-80 overflow-auto whitespace-pre rounded bg-app-bg p-2 font-mono text-2xs">{state.current_patch.diff}</pre></CopyableOutput>
         {state.history.length > 0 && <details><summary className="cursor-pointer text-app-accent">Archived proposal revisions ({state.history.length})</summary>
-          {state.history.map((item) => <div key={item.id} className="my-2 space-y-1 border-t border-app-line pt-2"><p className="break-all">Parent job: {item.parent_job_id}</p><p className="break-all text-app-muted">Archived SHA-256: {item.parent_sha256}</p><p className="break-all text-app-muted">Replacement SHA-256: {item.proposed_sha256}</p><pre className="max-h-56 overflow-auto whitespace-pre bg-app-bg p-2 font-mono text-2xs">{item.parent_diff}</pre></div>)}
+          {state.history.map((item) => <div key={item.id} className="my-2 space-y-1 border-t border-app-line pt-2"><p className="break-all">Parent job: {item.parent_job_id}</p><p className="break-all text-app-muted">Archived SHA-256: {item.parent_sha256}</p><p className="break-all text-app-muted">Replacement SHA-256: {item.proposed_sha256}</p><CopyableOutput text={item.parent_diff} label="archived proposal diff"><pre className="max-h-56 overflow-auto whitespace-pre bg-app-bg p-2 font-mono text-2xs">{item.parent_diff}</pre></CopyableOutput></div>)}
         </details>}
       </div>}
       {check && <div className="space-y-2 border-t border-app-line pt-2">

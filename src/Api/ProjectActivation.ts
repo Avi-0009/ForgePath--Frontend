@@ -88,12 +88,16 @@ export const uploadProjectSnapshot = (
   files: SnapshotFile[],
   assetPaths: string[] = [],
   expectedSnapshotId?: string,
+  expectedPatch?: { taskId: string; proposedSha256: string },
 ) => requestWithTokenRefresh(token, (accessToken) =>
   apiClient.put(`projects/${encodeURIComponent(projectId)}/snapshot`, {
     headers: {
       ...headers(accessToken),
       ...(expectedSnapshotId
         ? { "X-ForgePath-Expected-Snapshot-Id": expectedSnapshotId }
+        : {}),
+      ...(expectedPatch
+        ? { "X-ForgePath-Expected-Patch": `${expectedPatch.taskId}:${expectedPatch.proposedSha256}` }
         : {}),
     },
     json: { files, asset_paths: assetPaths },

@@ -11,6 +11,7 @@ import {
   computeSnapshotSha256,
   decodeSourceBytes,
   sha256Text,
+  verifyLocalPatchSnapshot,
 } from "./LocalSnapshot";
 import {
   getSavedFolder,
@@ -21,6 +22,7 @@ type WritableFileHandle = FileSystemFileHandle & {
   createWritable: (options?: { keepExistingData?: boolean }) => Promise<{
     write: (data: string) => Promise<void>;
     close: () => Promise<void>;
+    abort?: () => Promise<void>;
   }>;
 };
 
@@ -58,12 +60,48 @@ const readNormalizedFile = async (
   return content;
 };
 
-const replaceFile = async (handle: FileSystemFileHandle, content: string): Promise<void> => {
+const requireCurrent = (isCurrent: () => boolean) => {
+  if (!isCurrent()) throw new Error("The session or project selection changed. Inspect the local folder before retrying; synchronization was stopped.");
+};
+
+// One local patch operation per project, including different tasks in the same
+// source tree. Web Locks cover cooperating tabs on this origin. The set covers
+// duplicate calls in this tab and the fallback when Web Locks are unavailable.
+const activeApplications = new Set<string>();
+const withLocalPatchLock = async <T>(key: string, operation: () => Promise<T>): Promise<T> => {
+  const busy = () => new Error("A local patch operation is already in progress for this project.");
+  if (activeApplications.has(key)) throw busy();
+  activeApplications.add(key);
+  try {
+    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+    if (!locks) return await operation();
+    return await locks.request(key, { ifAvailable: true }, async (lock) => {
+      if (!lock) throw busy();
+      return operation();
+    });
+  } finally {
+    activeApplications.delete(key);
+  }
+};
+
+const replaceFile = async (handle: FileSystemFileHandle, content: string, isCurrent: () => boolean): Promise<void> => {
+  requireCurrent(isCurrent);
   const writable = await (handle as WritableFileHandle).createWritable({
     keepExistingData: false,
   });
-  await writable.write(content);
-  await writable.close();
+  if (!isCurrent()) {
+    await writable.abort?.();
+    requireCurrent(isCurrent);
+  }
+  // Once writing starts, finish the file operation; never initiate a second
+  // write or upload if the originating session has since become stale.
+  try {
+    await writable.write(content);
+    await writable.close();
+  } catch (error) {
+    try { await writable.abort?.(); } catch { /* Preserve the original failure. */ }
+    throw error;
+  }
 };
 
 export const applyApprovedPatchToSavedFolder = async (
@@ -71,8 +109,21 @@ export const applyApprovedPatchToSavedFolder = async (
   userId: string,
   projectId: string,
   task: ProjectReviewTask,
+  isCurrent: () => boolean = () => true,
+): Promise<SnapshotReceipt> => withLocalPatchLock(`forgepath:local-patch:${projectId}`, async () => {
+  requireCurrent(isCurrent);
+  return applyLockedPatch(token, userId, projectId, task, isCurrent);
+});
+
+const applyLockedPatch = async (
+  token: string,
+  userId: string,
+  projectId: string,
+  task: ProjectReviewTask,
+  isCurrent: () => boolean,
 ): Promise<SnapshotReceipt> => {
   const savedFolder = await getSavedFolder(userId, projectId);
+  requireCurrent(isCurrent);
   if (!savedFolder) {
     throw new Error("Reconnect this project's local folder before applying the patch.");
   }
@@ -91,30 +142,46 @@ export const applyApprovedPatchToSavedFolder = async (
     throw new Error("The server returned a changed patch authorization. Refresh this task.");
   }
 
+  requireCurrent(isCurrent);
   const currentSnapshot = await collectLocalSnapshot(savedFolder.handle);
-  const currentSnapshotHash = await computeSnapshotSha256(currentSnapshot.files);
-  if (currentSnapshotHash !== authorization.snapshot_sha256) {
-    throw new Error(
-      "The local folder has changed since this patch was generated. Upload a fresh snapshot first.",
-    );
-  }
+  const verified = await verifyLocalPatchSnapshot(currentSnapshot.files, authorization);
 
-  if (await requestFolderWritePermission(savedFolder.handle) !== "granted") {
+  requireCurrent(isCurrent);
+  // A recovery upload never needs permission to write a local file.
+  if (!verified.alreadyWritten && await requestFolderWritePermission(savedFolder.handle) !== "granted") {
     throw new Error("Write access to the selected local folder was not granted.");
   }
 
+  requireCurrent(isCurrent);
   const confirmedAuthorization = await prepareProjectReviewTaskPatchApplication(
     token,
     projectId,
     task,
   );
-  if (confirmedAuthorization.snapshot_id !== authorization.snapshot_id ||
+  if (confirmedAuthorization.project_id !== projectId ||
+      confirmedAuthorization.task_id !== task.id ||
+      confirmedAuthorization.snapshot_id !== authorization.snapshot_id ||
       confirmedAuthorization.snapshot_sha256 !== authorization.snapshot_sha256 ||
       confirmedAuthorization.relative_path !== authorization.relative_path ||
       confirmedAuthorization.original_sha256 !== authorization.original_sha256 ||
       confirmedAuthorization.proposed_sha256 !== authorization.proposed_sha256 ||
       confirmedAuthorization.proposed_code !== authorization.proposed_code) {
     throw new Error("The approved patch changed during verification. Refresh this task.");
+  }
+
+  requireCurrent(isCurrent);
+  const latestLocal = await collectLocalSnapshot(savedFolder.handle);
+  const confirmedLocal = await verifyLocalPatchSnapshot(latestLocal.files, confirmedAuthorization);
+  if (confirmedLocal.alreadyWritten !== verified.alreadyWritten ||
+      confirmedLocal.updatedSha256 !== verified.updatedSha256) {
+    throw new Error("The local folder changed during verification. Refresh the task before retrying.");
+  }
+
+  requireCurrent(isCurrent);
+  if (verified.alreadyWritten) {
+    // Exact approved overlay is already present; do not rewrite or roll it back.
+    return synchronizeApprovedPatch(token, projectId, task, authorization.snapshot_id,
+      latestLocal, verified.updatedSha256, isCurrent);
   }
 
   const target = await existingFileHandle(savedFolder.handle, authorization.relative_path);
@@ -127,14 +194,25 @@ export const applyApprovedPatchToSavedFolder = async (
   }
 
   try {
-    await replaceFile(target, authorization.proposed_code);
+    await replaceFile(target, authorization.proposed_code, isCurrent);
+    requireCurrent(isCurrent);
     const writtenContent = await readNormalizedFile(target, authorization.relative_path);
     if (await sha256Text(writtenContent) !== authorization.proposed_sha256) {
       throw new Error("The browser could not verify the updated file.");
     }
   } catch (error) {
+    // Never overwrite an unrelated edit during rollback, and never start a
+    // rollback write under a stale session. Original content is already safe.
+    requireCurrent(isCurrent);
     try {
-      await replaceFile(target, originalContent);
+      const observed = await readNormalizedFile(target, authorization.relative_path);
+      const observedHash = await sha256Text(observed);
+      if (observedHash !== authorization.original_sha256) {
+        if (observedHash !== authorization.proposed_sha256) {
+          throw new Error("The file changed outside the approved patch. Manual inspection is required.", { cause: error });
+        }
+        await replaceFile(target, originalContent, isCurrent);
+      }
       const restoredContent = await readNormalizedFile(target, authorization.relative_path);
       if (await sha256Text(restoredContent) !== authorization.original_sha256) {
         throw new Error("The restored file did not match its original hash.", { cause: error });
@@ -148,12 +226,23 @@ export const applyApprovedPatchToSavedFolder = async (
     throw error;
   }
 
+  requireCurrent(isCurrent);
   let updatedSnapshot;
   try {
     updatedSnapshot = await collectLocalSnapshot(savedFolder.handle);
   } catch (error) {
+    // Never overwrite an unrelated edit during rollback, and never start a
+    // rollback write under a stale session. Original content is already safe.
+    requireCurrent(isCurrent);
     try {
-      await replaceFile(target, originalContent);
+      const observed = await readNormalizedFile(target, authorization.relative_path);
+      const observedHash = await sha256Text(observed);
+      if (observedHash !== authorization.original_sha256) {
+        if (observedHash !== authorization.proposed_sha256) {
+          throw new Error("The file changed outside the approved patch. Manual inspection is required.", { cause: error });
+        }
+        await replaceFile(target, originalContent, isCurrent);
+      }
       const restoredContent = await readNormalizedFile(target, authorization.relative_path);
       if (await sha256Text(restoredContent) !== authorization.original_sha256) {
         throw new Error("The restored file did not match its original hash.", { cause: error });
@@ -169,23 +258,42 @@ export const applyApprovedPatchToSavedFolder = async (
       { cause: error },
     );
   }
+  // Never publish additional local edits as part of this approved transition.
+  if (await computeSnapshotSha256(updatedSnapshot.files) !== verified.updatedSha256) {
+    throw new Error("The local file was updated, but the source tree changed during application. Nothing was synchronized. Inspect the local folder before retrying.");
+  }
+  return synchronizeApprovedPatch(token, projectId, task, authorization.snapshot_id,
+    updatedSnapshot, verified.updatedSha256, isCurrent);
+};
+
+const synchronizeApprovedPatch = async (
+  token: string,
+  projectId: string,
+  task: ProjectReviewTask,
+  baseSnapshotId: string,
+  snapshot: Awaited<ReturnType<typeof collectLocalSnapshot>>,
+  expectedSha256: string,
+  isCurrent: () => boolean,
+): Promise<SnapshotReceipt> => {
+  requireCurrent(isCurrent);
+  if (!task.patch) throw new Error("The approved patch is missing.");
   try {
     const receipt = await uploadProjectSnapshot(
-      token,
-      projectId,
-      updatedSnapshot.files,
-      updatedSnapshot.assetPaths,
-      authorization.snapshot_id,
+      token, projectId, snapshot.files, snapshot.assetPaths, baseSnapshotId,
+      { taskId: task.id, proposedSha256: task.patch.proposed_sha256 },
     );
-    if (!receipt.applied_patch_task_ids.includes(task.id)) {
-      throw new Error("The updated snapshot did not reconcile the approved patch.");
+    requireCurrent(isCurrent);
+    if (receipt.project_id !== projectId || receipt.sha256 !== expectedSha256 ||
+        !receipt.applied_patch_task_ids.includes(task.id)) {
+      throw new Error("The server did not confirm this exact patch synchronization.");
     }
     return receipt;
   } catch (error) {
     const reason = error instanceof Error ? error.message : "snapshot upload failed";
     throw new Error(
-      `The local file was updated, but ForgePath could not sync the new snapshot: ${reason}. ` +
-      "Use Re-snapshot on Repositories to finish syncing it.",
+      `The approved local change is present, but ForgePath could not confirm snapshot synchronization: ${reason}. ` +
+      "Refresh the task first. If already applied, no further action is needed. " +
+      "If still approved on the same snapshot, use Apply to local folder again to synchronize without rewriting the file.",
       { cause: error },
     );
   }

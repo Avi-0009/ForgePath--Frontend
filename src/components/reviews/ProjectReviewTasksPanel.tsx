@@ -1,3 +1,4 @@
+import { CopyableOutput } from "../shared/CopyableOutput";
 import { useEffect, useState, useRef } from "react";
 import { Link } from "react-router-dom";
 
@@ -25,7 +26,8 @@ import {
 import { decideProjectPlan } from "../../Api/ProjectWorkflows";
 import { applyApprovedPatchToSavedFolder } from "../repositories/LocalPatchApplication";
 
-import { useActiveProjectId } from "../../store/useActiveProjectId";
+import { useActiveProjectId, getActiveProjectId, getProjectSelectionRevision } from "../../store/useActiveProjectId";
+import { createWorkspaceRequestGuard } from "../../store/useWorkspaceStore";
 import { useAuthStore } from "../../store/useAuthStore";
 
 
@@ -61,6 +63,12 @@ const ProjectReviewTasksPanel = () => {
   const [busyTaskId, setBusyTaskId] =
     useState<string | null>(null);
   const [applyingTaskId, setApplyingTaskId] = useState<string | null>(null);
+  const applyInFlight = useRef(false);
+  const applyMounted = useRef(false);
+  useEffect(() => {
+    applyMounted.current = true;
+    return () => { applyMounted.current = false; };
+  }, []);
 
   const [errorData, setErrorData] = useState<{
     projectId: string;
@@ -429,14 +437,20 @@ const ProjectReviewTasksPanel = () => {
   };
 
   const applyPatch = async (task: ProjectReviewTask) => {
-    if (!token || !userId || !projectId || busyTaskId || !task.patch ||
+    if (!token || !userId || !projectId || busyTaskId || applyInFlight.current || !task.patch ||
         task.patch_status !== "approved" || !task.is_current_snapshot) return;
     if (!window.confirm(
       `Apply the approved change to ${task.path} in your connected local folder? ` +
-      "ForgePath will verify the whole folder, replace that one file, and upload a new snapshot. " +
-      "This writes to your local source code.",
+      "ForgePath will verify the whole folder and upload only the exact approved transition. " +
+      "If already written, it will synchronize without rewriting; otherwise this writes to your local source code.",
     )) return;
 
+    const sessionCurrent = createWorkspaceRequestGuard();
+    const selectionRevision = getProjectSelectionRevision(userId);
+    const isCurrent = () => applyMounted.current && sessionCurrent() &&
+      useAuthStore.getState().user?.id === userId && getActiveProjectId(userId) === projectId &&
+      getProjectSelectionRevision(userId) === selectionRevision;
+    applyInFlight.current = true;
     setBusyTaskId(task.id);
     setApplyingTaskId(task.id);
     setErrorData(null);
@@ -447,7 +461,9 @@ const ProjectReviewTasksPanel = () => {
         userId,
         projectId,
         task,
+        isCurrent,
       );
+      if (!isCurrent()) return;
       setSuccessData({
         projectId,
         message: `Patch applied and snapshot ${receipt.snapshot_id.slice(0, 8)} uploaded.`,
@@ -455,13 +471,17 @@ const ProjectReviewTasksPanel = () => {
       setLoading(true);
       setReload((previous) => previous + 1);
     } catch (error) {
+      if (!isCurrent()) return;
       setErrorData({
         projectId,
         message: error instanceof Error ? error.message : "Could not apply this patch safely.",
       });
     } finally {
-      setApplyingTaskId(null);
-      setBusyTaskId(null);
+      applyInFlight.current = false;
+      if (applyMounted.current) {
+        setApplyingTaskId(null);
+        setBusyTaskId(null);
+      }
     }
   };
 
@@ -820,9 +840,9 @@ const ProjectReviewTasksPanel = () => {
                     </span>
                   </div>
 
-                  <pre className="max-h-96 overflow-auto whitespace-pre p-3 text-micro leading-relaxed text-app-muted">
+                  <CopyableOutput text={task.patch.diff} label="patch diff"><pre className="max-h-96 overflow-auto whitespace-pre p-3 text-micro leading-relaxed text-app-muted">
                     <code>{task.patch.diff}</code>
-                  </pre>
+                  </pre></CopyableOutput>
 
                   {task.patch_status === "ready" && task.is_current_snapshot && (
                     <div className="flex flex-wrap gap-2 border-t border-app-line p-3">

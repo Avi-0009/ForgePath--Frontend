@@ -1,3 +1,4 @@
+import { CopyableOutput } from "../shared/CopyableOutput";
 import { useEffect, useRef, useState } from "react";
 import {
   previewFailureInvestigation, investigateTestFailure, type InvestigationPreview,
@@ -106,9 +107,9 @@ const FailureInvestigationPanel = ({ token, projectId, job, analysis }: {
       {context.baseline_detail && <p className="text-app-muted">Baseline: {context.baseline_detail}</p>}
       {context.excerpts.map((source) => <details key={source.source_id}>
         <summary className="cursor-pointer break-all text-app-accent">{source.source_id} · {source.relative_path} · {source.version}{source.truncated ? " · excerpt truncated" : ""}</summary>
-        <pre tabIndex={0} className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap wrap-break-words rounded bg-app-bg p-2 font-mono text-2xs">{source.text}</pre>
+        <CopyableOutput text={source.text} label="source excerpt"><pre tabIndex={0} className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap wrap-break-words rounded bg-app-bg p-2 font-mono text-2xs">{source.text}</pre></CopyableOutput>
       </details>)}
-      <details><summary className="cursor-pointer text-app-accent">Full context to send</summary><pre tabIndex={0} className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap wrap-break-words rounded bg-app-bg p-2 font-mono text-2xs">{JSON.stringify(context, null, 2)}</pre></details>
+      <details><summary className="cursor-pointer text-app-accent">Full context to send</summary><CopyableOutput text={JSON.stringify(context, null, 2)} label="investigation context"><pre tabIndex={0} className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap wrap-break-words rounded bg-app-bg p-2 font-mono text-2xs">{JSON.stringify(context, null, 2)}</pre></CopyableOutput></details>
       <p className="break-all text-app-muted">Context SHA-256: {preview.context_sha256}</p>
       <div className="flex flex-wrap gap-2"><button type="button" className="btn" onClick={clear}>Cancel</button><button type="button" className="btn btn-primary" onClick={() => void runInvestigation()}>Authorize AI investigation</button></div>
     </div>}
@@ -120,7 +121,7 @@ const FailureInvestigationPanel = ({ token, projectId, job, analysis }: {
       <p className="font-semibold">Likely cause</p><p>{result.diagnosis.likely_cause}</p>
       <p className="font-semibold">Patch effect</p><p>{result.diagnosis.patch_effect}</p>
       <p className="font-semibold">Evidence quotes</p>
-      <ul className="space-y-1">{result.diagnosis.evidence.map((item, i) => <li key={i} className="break-all"><p className="text-app-muted">{item.source_id}</p><pre className="whitespace-pre-wrap wrap-break-words">{item.quote}</pre></li>)}</ul>
+      <ul className="space-y-1">{result.diagnosis.evidence.map((item, i) => <li key={i} className="break-all"><p className="text-app-muted">{item.source_id}</p><CopyableOutput text={item.quote} label="evidence quotation"><pre className="whitespace-pre-wrap wrap-break-words">{item.quote}</pre></CopyableOutput></li>)}</ul>
       {result.diagnosis.files_to_inspect.length > 0 && <><p className="font-semibold">Files to inspect</p><ul>{result.diagnosis.files_to_inspect.map((path, i) => <li key={i} className="break-all">{path}</li>)}</ul></>}
       <p className="font-semibold">Recommended checks</p><ul className="space-y-1">{result.diagnosis.recommended_checks.map((text, i) => <li key={i}>{text}</li>)}</ul>
       {result.diagnosis.limitations.length > 0 && <><p className="font-semibold">Limitations</p><ul className="space-y-1">{result.diagnosis.limitations.map((text, i) => <li key={i}>{text}</li>)}</ul></>}

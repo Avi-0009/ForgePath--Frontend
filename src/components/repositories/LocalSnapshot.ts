@@ -93,7 +93,14 @@ export const sha256Text = async (content: string): Promise<string> =>
 
 export const computeSnapshotSha256 = async (
   files: SnapshotFile[],
+  originalDigest?: { relativePath: string; sha256: string },
 ): Promise<string> => {
+  if (originalDigest && (
+    !/^[a-f0-9]{64}$/.test(originalDigest.sha256) ||
+    files.filter((file) => file.relative_path === originalDigest.relativePath).length !== 1
+  )) {
+    throw new Error("Cannot reconstruct the original source snapshot identity.");
+  }
   const encoder = new TextEncoder();
   const chunks: Uint8Array[] = [];
   let byteLength = 0;
@@ -102,9 +109,11 @@ export const computeSnapshotSha256 = async (
     left.relative_path < right.relative_path ? -1 :
       left.relative_path > right.relative_path ? 1 : 0)) {
     const path = encoder.encode(file.relative_path);
-    const contentHash = new Uint8Array(
-      await crypto.subtle.digest("SHA-256", encoder.encode(file.content) as BufferSource),
-    );
+    const contentHash = originalDigest?.relativePath === file.relative_path
+      ? Uint8Array.from(originalDigest.sha256.match(/.{2}/g)!, (part) => parseInt(part, 16))
+      : new Uint8Array(
+        await crypto.subtle.digest("SHA-256", encoder.encode(file.content) as BufferSource),
+      );
     const chunk = new Uint8Array(path.byteLength + 1 + contentHash.byteLength);
     chunk.set(path);
     chunk.set(contentHash, path.byteLength + 1);
@@ -119,6 +128,43 @@ export const computeSnapshotSha256 = async (
     offset += chunk.byteLength;
   }
   return digestHex(combined);
+};
+
+/** Classify an exact approved single-file transition without trusting local state. */
+export const verifyLocalPatchSnapshot = async (
+  files: SnapshotFile[],
+  patch: {
+    relative_path: string;
+    snapshot_sha256: string;
+    original_sha256: string;
+    proposed_sha256: string;
+    proposed_code: string;
+  },
+): Promise<{ alreadyWritten: boolean; updatedSha256: string }> => {
+  const targets = files.filter((file) => file.relative_path === patch.relative_path);
+  if (targets.length !== 1 || await sha256Text(patch.proposed_code) !== patch.proposed_sha256 ||
+      patch.original_sha256 === patch.proposed_sha256) {
+    throw new Error("The authorized patch or local target failed its integrity check.");
+  }
+  const targetHash = await sha256Text(targets[0].content);
+  const currentHash = await computeSnapshotSha256(files);
+  if (targetHash === patch.original_sha256 && currentHash === patch.snapshot_sha256) {
+    return {
+      alreadyWritten: false,
+      updatedSha256: await computeSnapshotSha256(files.map((file) =>
+        file.relative_path === patch.relative_path ? { ...file, content: patch.proposed_code } : file)),
+    };
+  }
+  // The manifest algorithm hashes each file independently before aggregation.
+  // Substituting only the authorized original digest proves the rest of the
+  // eligible source tree matches the approved base, without needing old bytes.
+  if (targetHash === patch.proposed_sha256 &&
+      await computeSnapshotSha256(files, {
+        relativePath: patch.relative_path, sha256: patch.original_sha256,
+      }) === patch.snapshot_sha256) {
+    return { alreadyWritten: true, updatedSha256: currentHash };
+  }
+  throw new Error("The local folder has unrelated source changes or does not match the approved patch. Nothing was synchronized.");
 };
 
 export const collectLocalSnapshot = async (

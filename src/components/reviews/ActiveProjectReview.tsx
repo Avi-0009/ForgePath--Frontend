@@ -1,3 +1,4 @@
+import { CopyableOutput } from "../shared/CopyableOutput";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -447,9 +448,9 @@ const ActiveProjectReview = ({ detailed = false }: Props) => {
                 Quoted source evidence
               </p>
 
-              <pre className="mt-1 overflow-x-auto whitespace-pre-wrap wrap-break-word rounded-md border border-app-line bg-app-panel2 p-2 font-mono text-2xs text-app-text">
+              <CopyableOutput text={finding.evidence} label="finding evidence"><pre className="mt-1 overflow-x-auto whitespace-pre-wrap wrap-break-word rounded-md border border-app-line bg-app-panel2 p-2 font-mono text-2xs text-app-text">
                 {finding.evidence}
-              </pre>
+              </pre></CopyableOutput>
 
               <p className="mt-2 text-2xs text-app-muted">
                 Verify this suggestion against the source before
@@ -518,14 +519,14 @@ const ActiveProjectReview = ({ detailed = false }: Props) => {
                 View full AI review report
               </summary>
 
-              <pre className="max-h-160 overflow-auto whitespace-pre-wrap wrap-break-word border-t border-app-line p-4 font-mono text-xs leading-relaxed text-app-text">
+              <CopyableOutput text={review.result_text} label="review report"><pre className="max-h-160 overflow-auto whitespace-pre-wrap wrap-break-word border-t border-app-line p-4 font-mono text-xs leading-relaxed text-app-text">
                 {review.result_text}
-              </pre>
+              </pre></CopyableOutput>
             </details>
           ) : detailed ? (
-            <pre className="max-h-160 overflow-auto whitespace-pre-wrap wrap-break-word rounded-lg border border-app-line bg-app-bg p-4 font-mono text-xs leading-relaxed text-app-text">
+            <CopyableOutput text={review.result_text} label="review report"><pre className="max-h-160 overflow-auto whitespace-pre-wrap wrap-break-word rounded-lg border border-app-line bg-app-bg p-4 font-mono text-xs leading-relaxed text-app-text">
               {review.result_text}
-            </pre>
+            </pre></CopyableOutput>
           ) : (
             <p className="line-clamp-4 whitespace-pre-wrap wrap-break-word text-xs leading-relaxed text-app-muted">
               {review.result_text}

@@ -1,3 +1,4 @@
+import { CopyTextButton } from "../components/shared/CopyableOutput";
 import NativeModal from "../components/accessibility/NativeModal";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { submitProjectTestJob, submitCandidateTestJob } from "../Api/ProjectTestJobs";
@@ -41,7 +42,7 @@ type DisplayedExecution = ProjectTestExecutionResult & { projectName: string };
 
 const Output = ({ text, label }: { text: string; label: string }) => (
   <div className="min-w-0">
-    <div className="border-b border-app-line bg-app-panel2 px-3 py-2 text-micro font-semibold uppercase tracking-eyebrow text-app-muted">{label}</div>
+    <div className="flex items-center justify-between gap-2 border-b border-app-line bg-app-panel2 px-3 py-2"><span className="text-micro font-semibold uppercase tracking-eyebrow text-app-muted">{label}</span><CopyTextButton text={text} label={label} /></div>
     <pre tabIndex={0} aria-label={label} className="max-h-72 overflow-auto whitespace-pre-wrap wrap-break-words bg-app-bg p-3 font-mono text-2xs leading-5 text-app-mono-text">{text || "(no output)"}</pre>
   </div>
 );

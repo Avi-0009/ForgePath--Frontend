@@ -1,3 +1,4 @@
+import { CopyableOutput } from "../components/shared/CopyableOutput";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { HTTPError } from "ky";
@@ -598,9 +599,9 @@ const InvestigationPage = () => {
                           <div className="border-b border-app-line bg-app-panel2 px-3 py-2 font-mono text-micro text-app-muted">
                             Finding evidence · model-provided
                           </div>
-                          <pre className="max-h-60 overflow-auto whitespace-pre-wrap wrap-break-words p-3 font-mono text-2xs leading-relaxed text-app-mono-text">
+                          <CopyableOutput text={finding.evidence} label="finding evidence"><pre className="max-h-60 overflow-auto whitespace-pre-wrap wrap-break-words p-3 font-mono text-2xs leading-relaxed text-app-mono-text">
                             {finding.evidence}
-                          </pre>
+                          </pre></CopyableOutput>
                         </div>
 
                         {finding.suggested_fix && (

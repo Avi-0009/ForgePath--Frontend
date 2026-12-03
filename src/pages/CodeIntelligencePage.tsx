@@ -1,3 +1,4 @@
+import { CopyableOutput } from "../components/shared/CopyableOutput";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -88,9 +89,9 @@ const CodeEvidence = ({ hit }: { hit: SearchHit }) => {
           )}
         </div>
 
-        <pre className="max-h-72 overflow-auto whitespace-pre p-3 font-mono text-2xs leading-5 text-app-mono-text">
+        <CopyableOutput text={hit.content} label="source search result"><pre className="max-h-72 overflow-auto whitespace-pre p-3 font-mono text-2xs leading-5 text-app-mono-text">
           <code>{hit.content}</code>
-        </pre>
+        </pre></CopyableOutput>
       </div>
     </article>
   );

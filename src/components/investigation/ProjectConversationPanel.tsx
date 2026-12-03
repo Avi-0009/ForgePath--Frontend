@@ -1,3 +1,4 @@
+import { CopyableOutput } from "../shared/CopyableOutput";
 import { useEffect, useRef, useState } from "react";
 import { HTTPError } from "ky";
 import { Link } from "react-router-dom";
@@ -382,7 +383,7 @@ const ProjectConversationPanel = ({ token, projectId, projectName }: Props) => {
                             <p className="wrap-break-words font-mono text-2xs text-status-blue">
                               {item.path} - L{item.start_line}-{item.end_line}
                             </p>
-                            <pre className="mt-1 max-h-36 overflow-auto whitespace-pre-wrap wrap-break-words text-2xs">{item.quote}</pre>
+                            <CopyableOutput text={item.quote} label="evidence quotation"><pre className="mt-1 max-h-36 overflow-auto whitespace-pre-wrap wrap-break-words text-2xs">{item.quote}</pre></CopyableOutput>
                             <p className="mt-1 text-2xs text-app-muted">{item.explanation}</p>
                           </div>
                         ))}

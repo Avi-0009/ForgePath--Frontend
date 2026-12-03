@@ -1,3 +1,4 @@
+import { CopyTextButton } from "../shared/CopyableOutput";
 import ReactDiffViewer, { DiffMethod } from 'react-diff-viewer-continued';
 import { Check, X, Loader2 } from 'lucide-react';
 
@@ -61,6 +62,10 @@ const DiffViewer = ({ originalCode, newCode, onApprove, onReject, isApplying }: 
         </div>
       </div>
       
+      <div className="flex shrink-0 flex-wrap justify-end gap-2 border-b border-app-line bg-app-panel2 px-3 py-2">
+        <CopyTextButton text={originalCode} label="original code" showLabel />
+        <CopyTextButton text={newCode} label="proposed code" showLabel />
+      </div>
       <div className="flex-1 overflow-auto text-sm">
         <ReactDiffViewer
           oldValue={originalCode}
