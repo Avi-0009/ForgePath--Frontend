@@ -1,6 +1,19 @@
 # ForgePath frontend
 
+![ForgePath frontend banner](docs/images/forgepath-banner.png)
+
+[![React](https://img.shields.io/badge/UI-React-61DAFB)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/Language-TypeScript-3178C6)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Build-Vite-646CFF)](https://vite.dev/)
+[![Tailwind CSS](https://img.shields.io/badge/Styles-Tailwind%20CSS-06B6D4)](https://tailwindcss.com/)
+
+[Live application](https://forgepath-frontend.vercel.app) · [Swagger API](https://forgepath-backend.onrender.com/docs) · [Backend repository](https://github.com/Avi-0009/ForgePath--Backend)
+
 ForgePath is a browser workspace for reviewing a local codebase and following a proposed change from finding to tested revision. Select a folder, upload a snapshot, inspect evidence, and decide what may run or change. A Git hosting account is unnecessary.
+
+The hosted beta serves the React application on Vercel and proxies API requests to Render. Sign-in, session refresh, logout and protected-route navigation were verified on the deployment. Durable uploaded source, initial AI reviews and isolated Test Lab execution are pending for the hosted environment. The route guide describes features available with the local stack.
+
+![ForgePath sign-in page on the live Vercel deployment](docs/images/live-sign-in.png)
 
 ## Application routes
 
@@ -29,7 +42,7 @@ To **apply locally**, grant access to the matching folder in a supported browser
 
 ## Development
 
-Use Node.js 24, npm and the backend repository alongside this checkout. Start PostgreSQL, the API, and the necessary workers as described in the [backend setup](../ForgePath--Backend/README.md) when working from the shared workspace. From this repository in PowerShell:
+Use Node.js 24, npm and the backend repository alongside this checkout. Start PostgreSQL, the API, and the necessary workers as described in the [backend setup](https://github.com/Avi-0009/ForgePath--Backend#readme). From this repository in PowerShell:
 
 ```powershell
 npm ci
