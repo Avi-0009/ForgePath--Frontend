@@ -1,3 +1,4 @@
+import { SnapshotInventoryLabel } from "../components/shared/SnapshotInventoryLabel";
 import { CopyableOutput } from "../components/shared/CopyableOutput";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -299,6 +300,7 @@ const InvestigationPage = () => {
                 <option key={project.id} value={project.id}>{project.name}</option>
               ))}
             </select>
+            <div className="mt-2"><SnapshotInventoryLabel projectId={sourceRoot} /></div>
           </div>
         </section>
 

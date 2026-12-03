@@ -1,3 +1,4 @@
+import { SnapshotInventoryLabel } from "../shared/SnapshotInventoryLabel";
 import { useEffect, useRef, useState } from "react";
 import PatchTestEvidence from "./PatchTestEvidence";
 import { getProjectTestSnapshot, projectTestError } from "../../Api/Engineering";
@@ -71,6 +72,7 @@ const TestTargetDetails = ({ token, projectId, target, onCandidateChange, disabl
     {!page && !view.error && <p role="status">Checking the current snapshot…</p>}
     {page && <>
       <p className="break-all text-app-muted">Saved snapshot: {page.snapshot_id}</p>
+      <SnapshotInventoryLabel projectId={projectId} expectedSnapshotId={page.snapshot_id} />
       {target === "proposed_patch" && <>
         {page.items.length ? <label className="block">Patch proposal
           <select className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text" value={selected} disabled={disabled}

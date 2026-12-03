@@ -1,3 +1,4 @@
+import { SnapshotInventoryLabel } from "../components/shared/SnapshotInventoryLabel";
 import { CopyableOutput } from "../components/shared/CopyableOutput";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -485,6 +486,7 @@ const CodeIntelligenceContent = ({
                   <p className="mt-2 text-micro text-app-dim">
                     Only saved projects owned by your account can be selected.
                   </p>
+                  <div className="mt-2"><SnapshotInventoryLabel projectId={selectedSource} /></div>
                 </div>
 
                 <div className="mb-4 rounded-lg border border-app-line bg-app-panel2 p-4">

@@ -148,14 +148,19 @@ export const projectErrorDetail = async (
   return fallback;
 };
 
-export const checkSnapshotAvailability = async (token: string, projectId: string): Promise<SnapshotAvailability> => {
+export type SnapshotAvailabilityInfo = { state: SnapshotAvailability; snapshot: unknown };
+
+export const readSnapshotAvailability = async (token: string, projectId: string): Promise<SnapshotAvailabilityInfo> => {
   try {
-    await requestWithTokenRefresh(token, (accessToken) =>
-      apiClient.get(`projects/${encodeURIComponent(projectId)}/snapshot`, { headers: headers(accessToken) }).json());
-    return "ready";
+    const snapshot = await requestWithTokenRefresh(token, (accessToken) =>
+      apiClient.get(`projects/${encodeURIComponent(projectId)}/snapshot`, { headers: headers(accessToken) }).json<unknown>());
+    return { state: "ready", snapshot };
   } catch (cause) {
     if (cause instanceof HTTPError && cause.response.status === 404 &&
-      await projectErrorDetail(cause, "") === "Project snapshot not found") return "missing";
-    return "unavailable";
+      await projectErrorDetail(cause, "") === "Project snapshot not found") return { state: "missing", snapshot: null };
+    return { state: "unavailable", snapshot: null };
   }
 };
+
+export const checkSnapshotAvailability = async (token: string, projectId: string): Promise<SnapshotAvailability> =>
+  (await readSnapshotAvailability(token, projectId)).state;

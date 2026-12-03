@@ -1,3 +1,4 @@
+import { snapshotInventoryText, verifiedSnapshotInventory } from "../shared/snapshotInventory";
 import { CopyableOutput } from "../shared/CopyableOutput";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -20,10 +21,10 @@ import {
 import { useAuthStore } from "../../store/useAuthStore";
 import {
   createProject,
-  checkSnapshotAvailability,
+  readSnapshotAvailability,
   deleteProject,
   projectErrorDetail,
-  type SnapshotAvailability,
+  type SnapshotAvailabilityInfo,
   getProject,
   getLatestProjectReview,
   startProjectReview,
@@ -232,7 +233,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
   const userId = useAuthStore((state) => state.user?.id);
   const activeProjectId = useActiveProjectId();
   const restoreLastProject = useRestoreLastProject();
-  const [availability, setAvailability] = useState<Record<string, SnapshotAvailability>>({});
+  const [availability, setAvailability] = useState<{ userId: string; items: Record<string, SnapshotAvailabilityInfo> } | null>(null);
   const [availabilityRevision, setAvailabilityRevision] = useState(0);
   const [recoveryProjectId, setRecoveryProjectId] = useState<string | null>(null);
   const reconnectingRef = useRef(false);
@@ -396,24 +397,24 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
   }, [token, userId, refreshSignal, availabilityRevision]);
 
   useEffect(() => {
-    if (!token || !ownedProjectsData) return;
+    if (!token || !userId || !ownedProjectsData || ownedProjectsData.userId !== userId) return;
     let cancelled = false;
     const guard = createWorkspaceRequestGuard();
     const projects = ownedProjectsData.items;
     void (async () => {
       await Promise.resolve();
       if (cancelled || !guard()) return;
-      setAvailability(Object.fromEntries(projects.map((project) => [project.id, "checking"] as const)));
+      setAvailability({ userId, items: {} });
       for (let start = 0; start < projects.length; start += 6) {
         if (cancelled || !guard()) return;
         const results = await Promise.all(projects.slice(start, start + 6).map(async (project) =>
-          [project.id, await checkSnapshotAvailability(token, project.id)] as const));
+          [project.id, await readSnapshotAvailability(token, project.id)] as const));
         if (cancelled || !guard()) return;
-        setAvailability((previous) => ({ ...previous, ...Object.fromEntries(results) }));
+        setAvailability((previous) => ({ userId, items: { ...(previous?.userId === userId ? previous.items : {}), ...Object.fromEntries(results) } }));
       }
     })();
     return () => { cancelled = true; };
-  }, [token, ownedProjectsData, availabilityRevision, refreshSignal]);
+  }, [token, userId, ownedProjectsData, availabilityRevision, refreshSignal]);
 
   useEffect(() => {
     if (!token || !userId) {
@@ -1074,7 +1075,9 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
               className="mt-3 max-h-[min(32rem,65dvh)] divide-y divide-app-line overflow-y-auto overscroll-contain rounded-lg border border-app-line bg-app-bg [scrollbar-gutter:stable] focus-visible:outline-2 focus-visible:outline-app-accent">
               {ownedProjects.map((project) => {
                 const isActive = project.id === activeProjectId;
-                const snapshotState = availability[project.id] ?? "checking";
+                const snapshotInfo = availability?.userId === userId ? availability?.items[project.id] : undefined;
+                const snapshotState = snapshotInfo?.state ?? "checking";
+                const inventory = verifiedSnapshotInventory(snapshotInfo?.snapshot, project.id);
                 const snapshotLabel = snapshotState === "ready" ? "Snapshot available"
                   : snapshotState === "missing" ? (project.status === "created" ? "No snapshot yet" : "Restore required")
                   : snapshotState === "unavailable" ? "Snapshot unavailable — retry" : "Checking snapshot…";
@@ -1103,6 +1106,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
                             <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${snapshotState === "ready" ? "bg-status-green" : "bg-app-dim"}`} />
                             {snapshotLabel}
                           </span>
+                          {snapshotState === "ready" && <span title={inventory ? `Saved snapshot ${inventory.snapshot_id}` : undefined}>{inventory ? snapshotInventoryText(inventory) : "Source inventory unavailable"}</span>}
                           {isActive && snapshotState === "ready" && <span className="font-medium text-status-green">Active session</span>}
                           <span className="inline-flex items-center gap-1">
                             <Clock3 size={11} aria-hidden="true" />

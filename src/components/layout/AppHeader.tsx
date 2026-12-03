@@ -1,3 +1,4 @@
+import { SnapshotInventoryLabel } from "../shared/SnapshotInventoryLabel";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -380,6 +381,7 @@ const AppHeader = ({ onOpenMenu, isMenuOpen }: AppHeaderProps) => {
       </nav>
 
       <div className="min-w-0 flex-1" />
+      <div className="hidden shrink-0 lg:block"><SnapshotInventoryLabel projectId={activeProjectId} compact activeLabel /></div>
 
       <div
         ref={controlsRef}
