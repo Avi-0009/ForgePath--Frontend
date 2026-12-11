@@ -179,6 +179,12 @@ export const approveTestRepair = (token: string, projectId: string, taskId: stri
     headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store", retry: 0, json: payload,
   }).json<{ id: string; patch_status: string; patch: RepairPatch | null }>());
 
+export type TestExecutionCapabilities = {
+  queued_runners: TestRunner[];
+  queue_enabled: boolean;
+  direct_enabled: boolean;
+};
+
 export type WorkerStatus = {
   availability: "online" | "offline" | "unknown";
   last_heartbeat_at: string | null;
@@ -189,6 +195,12 @@ export const getWorkerStatus = (token: string, projectId: string): Promise<Worke
     `projects/${encodeURIComponent(projectId)}/tests/worker-status`,
     { headers: { Authorization: `Bearer ${accessToken}` } },
   ).json<WorkerStatus>());
+
+export const getTestExecutionCapabilities = (token: string, projectId: string): Promise<TestExecutionCapabilities> =>
+  requestWithTokenRefresh(token, (accessToken) => apiClient.get(
+    `projects/${encodeURIComponent(projectId)}/tests/capabilities`,
+    { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" },
+  ).json<TestExecutionCapabilities>());
 
 export const submitProjectTestJob = (
   token: string, projectId: string, requestId: string,

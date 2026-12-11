@@ -1,10 +1,10 @@
 import { CopyTextButton } from "../components/shared/CopyableOutput";
 import NativeModal from "../components/accessibility/NativeModal";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { submitProjectTestJob, submitCandidateTestJob } from "../Api/ProjectTestJobs";
+import { getTestExecutionCapabilities, submitProjectTestJob, submitCandidateTestJob, type TestExecutionCapabilities } from "../Api/ProjectTestJobs";
 import ProjectTestJobsPanel from "../components/engineering/ProjectTestJobsPanel";
 import TestTargetDetails from "../components/engineering/TestTargetDetails";
-import { canExecuteTarget, sameCandidate, type ExecutionTarget, type SelectedCandidate } from "../components/engineering/testTargets";
+import { canExecuteTarget, sameCandidate, testExecutionOptions, type ExecutionTarget, type SelectedCandidate } from "../components/engineering/testTargets";
 import { Link } from "react-router-dom";
 import {
   Beaker, CheckCircle2, Clock3, ExternalLink,
@@ -55,7 +55,7 @@ const TestLabPage = () => {
   const [projectId, setProjectId] = useState("");
   const [target, setTarget] = useState<ExecutionTarget>("saved_snapshot");
   const [selection, setSelection] = useState<SelectedCandidate | null>(null);
-  const [runner, setRunner] = useState<TestRunner>("pytest");
+  const [preferredRunner, setRunner] = useState<TestRunner>("pytest");
   const [timeout, setTimeoutValue] = useState(120);
   const [history, setHistory] = useState<TaskHistoryItem[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -72,6 +72,11 @@ const TestLabPage = () => {
   const [queueMode, setQueueMode] = useState(true);
   const [jobsRevision, setJobsRevision] = useState(0);
   const [queueMessage, setQueueMessage] = useState("");
+  const [capabilityRead, setCapabilityRead] = useState<{ scope: string; value?: TestExecutionCapabilities }>();
+  const capabilityScope = JSON.stringify([accountId, projectId, reload]);
+  const currentCapabilityRead = capabilityRead?.scope === capabilityScope ? capabilityRead : undefined;
+  const capabilities = currentCapabilityRead?.value;
+  const { allowDirect, queued, runners, runner, enabled } = testExecutionOptions(capabilities, target, queueMode, preferredRunner);
   const onCandidateChange = useCallback((next: SelectedCandidate | null) => {
     setSelection(next);
     setConfirm(null);
@@ -80,9 +85,22 @@ const TestLabPage = () => {
   const selectedProject = projects.find((project) => project.id === projectId);
   const candidate = target === "proposed_patch" && selection?.projectId === projectId ? selection : null;
   const executable = canExecuteTarget(target, Boolean(candidate));
-  const confirm = approval && approval.projectId === projectId && executable && approval.isCurrent() &&
+  const confirm = approval && approval.projectId === projectId && executable && enabled && approval.isCurrent() &&
+    approval.runner === runner && approval.queued === queued &&
     (target === "saved_snapshot" ? approval.candidate === null : Boolean(candidate && approval.candidate?.key === candidate.key)) ? approval : null;
   const busy = preparing || running || confirm !== null;
+
+  useEffect(() => {
+    if (!token || !projectId) return;
+    let active = true;
+    const isCurrent = createWorkspaceRequestGuard();
+    getTestExecutionCapabilities(token, projectId).then((value) => {
+      if (active && isCurrent()) setCapabilityRead({ scope: capabilityScope, value });
+    }).catch(() => {
+      if (active && isCurrent()) setCapabilityRead({ scope: capabilityScope });
+    });
+    return () => { active = false; };
+  }, [token, projectId, capabilityScope]);
 
   useEffect(() => {
     if (!token) return;
@@ -146,7 +164,7 @@ const TestLabPage = () => {
   };
 
   const prepareRun = async () => {
-    if (!executable || !token || !selectedProject || busy || loading || !validTimeout(timeout)) return;
+    if (!executable || !enabled || !runner || !token || !selectedProject || busy || loading || !validTimeout(timeout)) return;
     const isCurrent = createWorkspaceRequestGuard();
     const project = selectedProject;
     setPreparing(true);
@@ -161,7 +179,7 @@ const TestLabPage = () => {
         setSelection(null);
         throw new Error("The selected snapshot changed. Refresh and select the proposal again.");
       }
-      setConfirm({ requestId: crypto.randomUUID(), candidate, queued: Boolean(candidate) || queueMode,
+      setConfirm({ requestId: crypto.randomUUID(), candidate, queued,
         projectId: project.id, projectName: project.name, snapshot, runner, timeout, isCurrent });
     } catch (cause) {
       const message = await projectTestError(cause);
@@ -247,7 +265,7 @@ const TestLabPage = () => {
             </div>
             <div className="space-y-4 p-4 sm:p-5">
               <label className="block text-xs font-semibold">Project
-                <select value={projectId} onChange={(e) => { setProjectId(e.target.value); setSelection(null); setConfirm(null); setTarget("saved_snapshot"); setExecution(null); setError(""); setQueueMessage(""); }} disabled={busy || loading} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text">
+                <select value={projectId} onChange={(e) => { setProjectId(e.target.value); setCapabilityRead(undefined); setSelection(null); setConfirm(null); setTarget("saved_snapshot"); setExecution(null); setError(""); setQueueMessage(""); }} disabled={busy || loading} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text">
                   <option value="">{projects.length ? "Choose a project" : "No ready projects"}</option>
                   {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
                 </select>
@@ -265,8 +283,9 @@ const TestLabPage = () => {
               {token && selectedProject && <TestTargetDetails key={JSON.stringify([accountId, projectId, target, reload])} token={token} projectId={projectId} target={target} onCandidateChange={onCandidateChange} disabled={busy} />}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block text-xs font-semibold">Test runner
-                  <select value={runner} onChange={(e) => setRunner(e.target.value as TestRunner)} disabled={busy || !executable} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text">
-                    <option value="pytest">pytest</option><option value="npm">npm</option><option value="go">go</option>
+                  <select value={runner ?? ""} onChange={(e) => setRunner(e.target.value as TestRunner)} disabled={busy || !executable || !runners.length} className="mt-2 w-full rounded-lg border border-app-line bg-app-panel2 p-2.5 text-xs font-normal text-app-text">
+                    {!runners.length && <option value="">No runners available</option>}
+                    {runners.map((name) => <option key={name} value={name}>{name}</option>)}
                   </select>
                 </label>
                 <label className="block text-xs font-semibold">Timeout (seconds)
@@ -274,9 +293,14 @@ const TestLabPage = () => {
                 </label>
               </div>
               <p id="test-timeout-hint" className="text-2xs text-app-muted">Choose 1–600 seconds for the sandbox command. Queue waiting time is separate. Missing dependencies are not downloaded automatically.</p>
-              <label className="flex items-start gap-2 text-xs text-app-muted"><input type="checkbox" checked={target === "proposed_patch" || queueMode} disabled={busy || target === "proposed_patch"} onChange={(event) => setQueueMode(event.target.checked)} />{target === "proposed_patch" ? "Proposed-patch tests require the persistent worker queue." : "Run in the persistent worker queue (recommended). Clear only for local backend development with Docker installed."}</label>
-              <button id="forgepath-run-tests" type="button" onClick={() => void prepareRun()} disabled={!executable || !token || !selectedProject || busy || loading || !validTimeout(timeout)} className="btn btn-primary disabled:opacity-50">
-                {preparing || running ? <LoaderCircle size={15} className="animate-spin"/> : <Play size={15}/>}{running ? "Submitting..." : preparing ? "Checking snapshot..." : target === "proposed_patch" ? "Queue patch tests" : queueMode ? "Queue tests" : "Run tests"}
+              {selectedProject && !capabilities && <p role="status" className="text-xs text-app-muted">
+                {currentCapabilityRead ? "Runner availability could not be verified. Refresh to try again." : "Checking available test runners."}
+              </p>}
+              {capabilities && queued && !capabilities.queue_enabled && <p role="status" className="text-xs text-status-amber">Test queue submissions are paused on this deployment.</p>}
+              {allowDirect ? <label className="flex items-start gap-2 text-xs text-app-muted"><input type="checkbox" checked={queued} disabled={busy} onChange={(event) => { setQueueMode(event.target.checked); setConfirm(null); }} />Run in the persistent worker queue (recommended). Clear only for local backend development with Docker installed.</label>
+                : <p className="text-xs text-app-muted">{target === "proposed_patch" ? "Proposed-patch tests require the persistent worker queue." : "This deployment runs tests through the persistent worker queue."}</p>}
+              <button id="forgepath-run-tests" type="button" onClick={() => void prepareRun()} disabled={!executable || !enabled || !token || !selectedProject || busy || loading || !validTimeout(timeout)} className="btn btn-primary disabled:opacity-50">
+                {preparing || running ? <LoaderCircle size={15} className="animate-spin"/> : <Play size={15}/>}{running ? "Submitting..." : preparing ? "Checking snapshot..." : target === "proposed_patch" ? "Queue patch tests" : queued ? "Queue tests" : "Run tests"}
               </button>
             </div>
           </section>

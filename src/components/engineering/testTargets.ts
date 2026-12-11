@@ -1,8 +1,22 @@
-import type { CandidateIdentity, CandidatePage, PatchCandidate, PatchEvidence, EvidenceState } from "../../Api/ProjectTestJobs";
+import type { CandidateIdentity, CandidatePage, PatchCandidate, PatchEvidence, EvidenceState, TestExecutionCapabilities } from "../../Api/ProjectTestJobs";
+import type { TestRunner } from "../../Api/Engineering";
 
 export type ExecutionTarget = "saved_snapshot" | "proposed_patch";
 export const canExecuteTarget = (target: ExecutionTarget, hasCandidate = false) =>
   target === "saved_snapshot" || (target === "proposed_patch" && hasCandidate);
+
+const localRunners: readonly TestRunner[] = ["pytest", "npm", "go"];
+
+export const testExecutionOptions = (
+  capabilities: TestExecutionCapabilities | undefined, target: ExecutionTarget, preferQueue: boolean, preferredRunner: TestRunner,
+) => {
+  const allowDirect = capabilities?.direct_enabled === true && target === "saved_snapshot";
+  const queued = !allowDirect || preferQueue;
+  const runners = queued ? localRunners.filter((runner) => capabilities?.queued_runners?.includes(runner)) : localRunners;
+  const runner = runners.includes(preferredRunner) ? preferredRunner : runners[0];
+  const enabled = runner !== undefined && (queued ? capabilities?.queue_enabled === true : allowDirect);
+  return { allowDirect, queued, runners, runner, enabled };
+};
 
 export type SelectedCandidate = {
   key: string;

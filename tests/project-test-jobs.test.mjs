@@ -34,13 +34,21 @@ registerHooks({
     return nextLoad(url, context);
   },
 });
-const { submitProjectTestJob, listProjectTestJobs, cancelProjectTestJob, getWorkerStatus, getPatchCandidates, submitCandidateTestJob, getPatchEvidence, getTestJobAnalysis } = await import("../src/Api/ProjectTestJobs.ts");
+const { submitProjectTestJob, listProjectTestJobs, cancelProjectTestJob, getWorkerStatus, getTestExecutionCapabilities, getPatchCandidates, submitCandidateTestJob, getPatchEvidence, getTestJobAnalysis } = await import("../src/Api/ProjectTestJobs.ts");
 const { phaseLabel, pollTestStatus, queueTime } = await import("../src/components/engineering/testJobStatus.ts");
 
 test("worker status is an authenticated read scoped to the selected project", async () => {
   captured.length = 0;
   await getWorkerStatus("token", "project/one");
   assert.equal(captured[0].url.pathname, "/api/v1/projects/project%2Fone/tests/worker-status");
+  assert.equal(captured[0].method, "GET");
+  assert.equal(captured[0].authorization, "Bearer current-token");
+});
+
+test("execution capability lookup is authenticated, project-scoped, and read-only", async () => {
+  captured.length = 0;
+  await getTestExecutionCapabilities("token", "project/one");
+  assert.equal(captured[0].url.pathname, "/api/v1/projects/project%2Fone/tests/capabilities");
   assert.equal(captured[0].method, "GET");
   assert.equal(captured[0].authorization, "Bearer current-token");
 });
@@ -117,7 +125,33 @@ test("patch candidates use an authenticated project-scoped GET and cursor", asyn
   assert.equal(captured[0].body, null);
 });
 
-const { canExecuteTarget, candidateKey, revalidateSelection, selectCandidate, sameCandidate, evidenceMatches, evidenceLabel } = await import("../src/components/engineering/testTargets.ts");
+const { canExecuteTarget, testExecutionOptions, candidateKey, revalidateSelection, selectCandidate, sameCandidate, evidenceMatches, evidenceLabel } = await import("../src/components/engineering/testTargets.ts");
+
+test("hosted deployment displays only pytest and cannot select direct execution", () => {
+  const hosted = { queued_runners: ["pytest"], queue_enabled: false, direct_enabled: false };
+  const paused = testExecutionOptions(hosted, "saved_snapshot", false, "go");
+  assert.deepEqual(paused, {
+    allowDirect: false, queued: true, runners: ["pytest"], runner: "pytest", enabled: false,
+  });
+  assert.equal(testExecutionOptions({ ...hosted, queue_enabled: true }, "proposed_patch", false, "npm").enabled, true);
+  assert.deepEqual(testExecutionOptions(undefined, "saved_snapshot", false, "pytest").runners, []);
+  assert.equal(testExecutionOptions(undefined, "saved_snapshot", false, "pytest").enabled, false);
+});
+
+test("local deployments retain queued and direct runners and proposals stay queued", () => {
+  const local = { queued_runners: ["go", "npm", "pytest"], queue_enabled: true, direct_enabled: true };
+  const queued = testExecutionOptions(local, "saved_snapshot", true, "go");
+  assert.deepEqual(queued.runners, ["pytest", "npm", "go"]);
+  assert.equal(queued.runner, "go");
+  assert.equal(queued.enabled, true);
+  const direct = testExecutionOptions({ ...local, queue_enabled: false }, "saved_snapshot", false, "npm");
+  assert.equal(direct.queued, false);
+  assert.equal(direct.runner, "npm");
+  assert.equal(direct.enabled, true);
+  const candidate = testExecutionOptions(local, "proposed_patch", false, "pytest");
+  assert.equal(candidate.allowDirect, false);
+  assert.equal(candidate.queued, true);
+});
 
 test("candidate execution requires selection and identity binds every source hash", () => {
   assert.equal(canExecuteTarget("saved_snapshot"), true);
