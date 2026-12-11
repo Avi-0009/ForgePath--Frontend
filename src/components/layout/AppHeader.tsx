@@ -44,6 +44,7 @@ const routeTitles: Record<string, string> = {
   "/investigation": "Investigation",
   "/patch-review": "Patch review",
   "/test-lab": "Test lab",
+  "/guide": "Workflow guide",
   "/approvals": "Approvals",
   "/settings": "Settings",
   "/profile": "Profile",
@@ -64,6 +65,7 @@ const routeCategories: Record<string, string> = {
   "/approvals": "Engineering",
 
   "/settings": "System",
+  "/guide": "System",
   "/profile": "System",
 };
 

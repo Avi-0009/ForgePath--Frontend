@@ -59,6 +59,27 @@ test('auth has one instance per form with associated labels, reset and profile c
   }
 });
 
+test('password reset and email verification share one accessible autofill-ready input per code', () => {
+  const otp = read('src/components/auth/OtpInput.tsx');
+  assert.equal((otp.match(/<input\b/g) ?? []).length, 1);
+  assert.match(otp, /const CODE_LENGTH = 6/);
+  assert.match(otp, /id=\{id\}/);
+  assert.match(otp, /type="text"/);
+  assert.match(otp, /inputMode="numeric"/);
+  assert.match(otp, /autoComplete="one-time-code"/);
+  assert.match(otp, /maxLength=\{CODE_LENGTH\}/);
+  assert.match(otp, /codeSlots\.map\([\s\S]*?aria-hidden="true"/);
+  assert.match(otp, /peer-focus:border-app-accent/);
+
+  for (const [page, id, disabled] of [
+    ['ForgotPasswordPage', 'reset-otp', 'isLoading'],
+    ['ProfilePage', 'profile-otp', 'isVerifying'],
+  ]) {
+    const view = read(`src/pages/${page}.tsx`);
+    assert.ok(view.includes(`<OtpInput id="${id}" value={otp} onValueChange={setOtp} disabled={${disabled}} />`));
+  }
+});
+
 const luminance = (hex) => {
   const rgb = hex.match(/[a-f\d]{2}/gi).map((pair) => parseInt(pair, 16) / 255);
   const linear = rgb.map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);

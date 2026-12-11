@@ -32,6 +32,7 @@ import {
 const InvestigationPage = lazy(() => import("./pages/InvestigationPage"));
 const PatchReviewPage = lazy(() => import("./pages/PatchReviewPage"));
 const TestLabPage = lazy(() => import("./pages/TestLabPage"));
+const WorkflowGuidePage = lazy(() => import("./pages/WorkflowGuidePage"));
 
 const PublicOnlyRoute = () => {
   const isAuthenticated = useAuthStore(
@@ -94,6 +95,7 @@ const App = () => (
         element={<PatchReviewPage />}
       />
       <Route path="/test-lab" element={<TestLabPage />} />
+      <Route path="/guide" element={<WorkflowGuidePage />} />
       <Route
         path="/approvals"
         element={<ApprovalsPage />}

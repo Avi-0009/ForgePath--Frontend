@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Eye, EyeOff, Loader2, Lock, Mail, ShieldCheck } from "lucide-react";
 import { RequestPasswordReset, ResetPassword } from "../Api/Auth";
+import OtpInput from "../components/auth/OtpInput";
 import { getApiError } from "../utils/apiError";
 import { resetEmailSchema, resetPasswordSchema } from "./authForm";
 import logo from "../assets/forgepath.svg";
@@ -107,9 +108,7 @@ const ForgotPasswordPage = () => {
           <form onSubmit={handleResetPassword} className="space-y-5">
             <div>
               <label htmlFor="reset-otp" className="form-label">Six-digit code</label>
-              <input id="reset-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-                className="input font-mono tracking-[0.3em]" placeholder="000000" value={otp}
-                onChange={(event) => setOtp(event.target.value.replace(/\D/g, ""))} disabled={isLoading} />
+              <OtpInput id="reset-otp" value={otp} onValueChange={setOtp} disabled={isLoading} />
             </div>
             <div>
               <label htmlFor="reset-password" className="form-label">New password</label>

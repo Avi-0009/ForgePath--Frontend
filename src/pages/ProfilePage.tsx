@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { AtSign, CheckCircle2, KeyRound, Loader2, LogOut, Mail, Save, ShieldAlert, UserRound } from "lucide-react";
+import { AtSign, CheckCircle2, Loader2, LogOut, Mail, Save, ShieldAlert, UserRound } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useAuthStore } from "../store/useAuthStore";
+import OtpInput from "../components/auth/OtpInput";
 import { Logout, RequestEmailVerification, VerifyEmailOtp } from "../Api/Auth";
 import { updateProfile } from "../Api/Profile";
 import { requestWithTokenRefresh } from "../Api/AuthenticatedRequest";
@@ -190,10 +191,7 @@ const ProfilePage = () => {
             </button>}
             {!isEmailVerified && showOtpVerify && <div className="mt-5 space-y-3">
               <label htmlFor="profile-otp" className="form-label">Six-digit code</label>
-              <div className="relative"><KeyRound size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-app-dim" />
-                <input id="profile-otp" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-                  value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, ""))}
-                  disabled={isVerifying} className="input pl-10 font-mono tracking-[0.2em]" placeholder="000000" /></div>
+              <OtpInput id="profile-otp" value={otp} onValueChange={setOtp} disabled={isVerifying} />
               <div className="flex gap-2">
                 <button type="button" onClick={() => void handleVerifyOtp()} disabled={isVerifying || otp.length !== 6}
                   className="btn btn-primary h-10 flex-1 disabled:opacity-50">{isVerifying ? "Verifying..." : "Verify email"}</button>

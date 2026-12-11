@@ -4,6 +4,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import {
   Activity,
   Beaker,
+  BookOpen,
   CheckSquare,
   FolderGit,
   GitPullRequest,
@@ -87,6 +88,11 @@ const engineeringItems: NavigationItem[] = [
 ];
 
 const systemItems: NavigationItem[] = [
+  {
+    label: "Workflow guide",
+    path: "/guide",
+    icon: BookOpen,
+  },
   {
     label: "Settings",
     path: "/settings",
