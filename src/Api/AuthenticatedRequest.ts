@@ -39,6 +39,7 @@ const coordinator = createSessionRequestCoordinator({
         username: response.user.username,
         email: response.user.email,
         is_email_verified: response.user.is_email_verified,
+        emailVerificationRequired: response.email_verification_required,
       },
       accessToken,
     );

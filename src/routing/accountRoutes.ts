@@ -14,3 +14,11 @@ export const canAccessProtectedRoute = (
 ): boolean => Boolean(
   session.isAuthenticated && session.token && session.user,
 );
+
+type EmailVerificationState = {
+  emailVerificationRequired?: boolean;
+  is_email_verified?: boolean;
+};
+
+export const needsEmailVerification = (user: EmailVerificationState): boolean =>
+  user.emailVerificationRequired === true && user.is_email_verified !== true;

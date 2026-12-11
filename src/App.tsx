@@ -3,6 +3,7 @@ import {
   Outlet,
   Route,
   Routes,
+  useMatch,
 } from "react-router-dom";
 
 import HomePage from "./layouts/HomePage";
@@ -25,6 +26,7 @@ import { useAuthStore } from "./store/useAuthStore";
 import {
   ACCOUNT_ROUTES,
   canAccessProtectedRoute,
+  needsEmailVerification,
 } from "./routing/accountRoutes";
 
 const InvestigationPage = lazy(() => import("./pages/InvestigationPage"));
@@ -47,10 +49,17 @@ const RequireAuth = () => {
   );
   const token = useAuthStore((state) => state.token);
   const user = useAuthStore((state) => state.user);
+  const profileRoute = useMatch(ACCOUNT_ROUTES.profile);
 
-  return user && canAccessProtectedRoute({ isAuthenticated, token, user })
-    ? <AppLayout key={user.id} />
-    : <Navigate to="/auth" replace />;
+  if (!user || !canAccessProtectedRoute({ isAuthenticated, token, user })) {
+    return <Navigate to="/auth" replace />;
+  }
+  if (needsEmailVerification(user)) {
+    return profileRoute
+      ? <main className="min-h-dvh bg-app-bg text-app-text"><Outlet /></main>
+      : <Navigate to={ACCOUNT_ROUTES.profile} replace />;
+  }
+  return <AppLayout key={user.id} />;
 };
 
 const App = () => (

@@ -8,10 +8,10 @@ const AuthPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const isSignUp = searchParams.get("mode") === "signup";
-  const [registeredIdentifier, setRegisteredIdentifier] = useState("");
+  const [registration, setRegistration] = useState<{ identifier: string; notice: string } | null>(null);
   const resetState = location.state as { passwordReset?: boolean; identifier?: string } | null;
   const setIsSignUp = (value: boolean) => {
-    if (value) setRegisteredIdentifier("");
+    if (value) setRegistration(null);
     setSearchParams(value ? { mode: "signup" } : {});
   };
   const formRef = useRef<HTMLDivElement>(null);
@@ -31,13 +31,13 @@ const AuthPage = () => {
           <div className="flex min-h-full items-center justify-center p-3 sm:p-6 md:p-8 xl:p-12">
             <div className="w-full min-w-0">
               <div hidden={isSignUp} inert={isSignUp} data-auth-active={!isSignUp}>
-                <LoginForm key={registeredIdentifier || resetState?.identifier || "login"} setIsSignUp={setIsSignUp}
-                  initialIdentifier={registeredIdentifier || resetState?.identifier}
-                  notice={registeredIdentifier ? "Account created. Sign in with your new password." : resetState?.passwordReset ? "Password updated. Sign in with your new password." : undefined} />
+                <LoginForm key={registration?.identifier || resetState?.identifier || "login"} setIsSignUp={setIsSignUp}
+                  initialIdentifier={registration?.identifier || resetState?.identifier}
+                  notice={registration?.notice ?? (resetState?.passwordReset ? "Password updated. Sign in with your new password." : undefined)} />
               </div>
               <div hidden={!isSignUp} inert={!isSignUp} data-auth-active={isSignUp}>
-                <SignupForm setIsSignUp={setIsSignUp} onRegistered={(username) => {
-                  setRegisteredIdentifier(username);
+                <SignupForm setIsSignUp={setIsSignUp} onRegistered={(identifier, notice) => {
+                  setRegistration({ identifier, notice });
                   setIsSignUp(false);
                 }} />
               </div>

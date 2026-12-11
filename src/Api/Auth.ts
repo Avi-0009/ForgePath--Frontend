@@ -50,14 +50,17 @@ export interface LoginResponse {
   access_token: string;
   token_type: "bearer";
   user: UserResponse;
+  email_verification_required?: boolean;
 }
+
+type SignupAccepted = { message: string };
 
 export const Register = async (
   fullName: string,
   username: string,
   email: string,
   password: string,
-): Promise<UserResponse> => {
+): Promise<UserResponse | SignupAccepted> => {
   return apiClient
     .post("auth/signup", {
       json: {
@@ -67,7 +70,7 @@ export const Register = async (
         password,
       },
     })
-    .json<UserResponse>();
+    .json<UserResponse | SignupAccepted>();
 };
 
 export const Login = async (
@@ -130,5 +133,5 @@ export const VerifyEmailOtp = async (token: string, otp: string) => {
       },
       json: { otp }
     })
-    .json();
+    .json<UserResponse>();
 };

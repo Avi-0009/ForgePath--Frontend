@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { User, Lock, ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useNavigate, NavLink } from "react-router-dom";
+import { ACCOUNT_ROUTES, needsEmailVerification } from "../../routing/accountRoutes";
 import toast from "react-hot-toast";
 import { Login } from "../../Api/Auth";
 import { getApiError } from "../../utils/apiError";
@@ -44,6 +45,7 @@ const LoginForm = ({ setIsSignUp, initialIdentifier = "", notice }: LoginFormPro
           username: user.username,
           email: user.email,
           is_email_verified: user.is_email_verified,
+          emailVerificationRequired: data.email_verification_required,
           avatar:
             user.full_name
               .trim()
@@ -57,7 +59,11 @@ const LoginForm = ({ setIsSignUp, initialIdentifier = "", notice }: LoginFormPro
       );
 
       toast.success("Signed in successfully!");
-      navigate("/");
+      const requiresVerification = needsEmailVerification({
+        emailVerificationRequired: data.email_verification_required,
+        is_email_verified: user.is_email_verified,
+      });
+      navigate(requiresVerification ? ACCOUNT_ROUTES.profile : "/");
     } catch (err) {
       const msg = await getApiError(err, "Invalid credentials.");
       setFormError(msg);

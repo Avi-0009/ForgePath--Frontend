@@ -15,7 +15,7 @@ import { signupSchema } from "../../pages/authForm";
 
 interface SignupFormProps {
   setIsSignUp: (val: boolean) => void;
-  onRegistered: (username: string) => void;
+  onRegistered: (identifier: string, notice: string) => void;
 }
 const SignupForm = ({ setIsSignUp, onRegistered }: SignupFormProps) => {
   const [fullName, setFullName] = useState("");
@@ -40,14 +40,18 @@ const SignupForm = ({ setIsSignUp, onRegistered }: SignupFormProps) => {
 
     try {
       setIsSubmitting(true);
-      await Register(
+      const result = await Register(
         parsed.data.fullName,
         parsed.data.username,
         parsed.data.email,
         parsed.data.password,
       );
       setPassword("");
-      onRegistered(parsed.data.username);
+      if ("message" in result) {
+        onRegistered(parsed.data.email, result.message);
+      } else {
+        onRegistered(parsed.data.username, "Account created. Sign in with your new password.");
+      }
     } catch (err: unknown) {
       setFormError(await getApiError(err, "Unable to create your account."));
     } finally {

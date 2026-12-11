@@ -26,6 +26,7 @@ registerHooks({
 const {
   ACCOUNT_ROUTES,
   canAccessProtectedRoute,
+  needsEmailVerification,
 } = await import("../src/routing/accountRoutes.ts");
 
 test("Profile and Settings keep stable direct-navigation paths", () => {
@@ -61,4 +62,11 @@ test("incomplete or signed-out sessions cannot access account routes", () => {
     token: "token",
     user: null,
   }), false);
+});
+
+test("hosted unverified sessions require Profile verification after sign-in or restore", () => {
+  const user = { emailVerificationRequired: true, is_email_verified: false };
+  assert.equal(needsEmailVerification(user), true);
+  assert.equal(needsEmailVerification({ ...user, is_email_verified: true }), false);
+  assert.equal(needsEmailVerification({ is_email_verified: false }), false);
 });

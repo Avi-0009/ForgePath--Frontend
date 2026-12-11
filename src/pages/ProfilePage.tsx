@@ -10,6 +10,7 @@ import { revokeAndClearSession } from "../services/signOut";
 import { createWorkspaceRequestGuard } from "../store/useWorkspaceStore";
 import { getApiError } from "../utils/apiError";
 import { buildProfileUpdatePayload, profileDraftHasChanges, profileStoreUpdate } from "./profileForm";
+import { needsEmailVerification } from "../routing/accountRoutes";
 
 const initials = (name: string): string => name.trim().split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase() || "FP";
 
@@ -26,11 +27,12 @@ const ProfilePage = () => {
   const [isVerifying, setIsVerifying] = useState(false);
   const email = user?.email ?? "";
   const isEmailVerified = user?.is_email_verified === true;
+  const verificationPending = user !== null && needsEmailVerification(user);
   const hasChanges = profileDraftHasChanges(name, username, user);
 
   const handleSaveProfile = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!user || !token || isSubmitting || !hasChanges) return;
+    if (!user || !token || isSubmitting || !hasChanges || verificationPending) return;
     const isCurrent = createWorkspaceRequestGuard();
     let payload;
     try {
@@ -81,12 +83,17 @@ const ProfilePage = () => {
     const isCurrent = createWorkspaceRequestGuard();
     setIsVerifying(true);
     try {
-      await requestWithTokenRefresh(token, (accessToken) => VerifyEmailOtp(accessToken, otp));
+      const verified = await requestWithTokenRefresh(token, (accessToken) => VerifyEmailOtp(accessToken, otp));
       if (!isCurrent() || useAuthStore.getState().user?.id !== user.id) return;
+      if (verified.id !== user.id || !verified.is_email_verified) {
+        toast.error("Email verification could not be confirmed.");
+        return;
+      }
       updateUser({ is_email_verified: true });
       setShowOtpVerify(false);
       setOtp("");
       toast.success("Email verified.");
+      if (verificationPending) navigate("/", { replace: true });
     } catch (cause) {
       if (isCurrent()) toast.error(await getApiError(cause, "Invalid or expired verification code."));
     } finally {
@@ -113,7 +120,9 @@ const ProfilePage = () => {
       <header>
         <p className="text-micro font-bold uppercase tracking-eyebrow text-app-dim">ACCOUNT / PROFILE</p>
         <h1 className="mt-1 font-manrope text-3xl font-extrabold tracking-tight text-app-text">Your profile</h1>
-        <p className="mt-2 text-sm text-app-muted">Manage how your account appears in ForgePath.</p>
+        <p className="mt-2 text-sm text-app-muted">{verificationPending
+          ? "Verify your email to open your ForgePath workspace."
+          : "Manage how your account appears in ForgePath."}</p>
       </header>
 
       <section className="flex flex-wrap items-center gap-4 rounded-panel border border-app-line bg-app-panel p-5 sm:p-6" aria-label="Account overview">
@@ -141,7 +150,7 @@ const ProfilePage = () => {
               <label htmlFor="profile-full-name" className="form-label">Full name</label>
               <div className="relative"><UserRound size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-app-dim" />
                 <input id="profile-full-name" name="full_name" type="text" autoComplete="name" required maxLength={100}
-                  value={name} onChange={(event) => setName(event.target.value)} disabled={isSubmitting || !user}
+                  value={name} onChange={(event) => setName(event.target.value)} disabled={isSubmitting || !user || verificationPending}
                   className="input pl-10" placeholder="Your full name" /></div>
             </div>
             <div>
@@ -150,7 +159,7 @@ const ProfilePage = () => {
                 <input id="profile-username" name="username" type="text" autoComplete="username" required minLength={3} maxLength={20}
                   pattern="[a-z0-9_]{3,20}" value={username}
                   onChange={(event) => setUsername(event.target.value.toLowerCase().replace(/\s+/g, ""))}
-                  disabled={isSubmitting || !user} className="input pl-10" placeholder="username" /></div>
+                  disabled={isSubmitting || !user || verificationPending} className="input pl-10" placeholder="username" /></div>
               <p className="mt-2 text-2xs text-app-muted">3 to 20 lowercase letters, numbers, or underscores. Must be unique.</p>
             </div>
             <div>
@@ -160,7 +169,7 @@ const ProfilePage = () => {
               <p className="mt-2 text-2xs text-app-muted">Email changes are not available from this page.</p>
             </div>
             <div className="border-t border-app-line pt-5">
-              <button type="submit" disabled={isSubmitting || !hasChanges || !user} className="btn btn-primary h-11 w-full disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto">
+              <button type="submit" disabled={isSubmitting || !hasChanges || !user || verificationPending} className="btn btn-primary h-11 w-full disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto">
                 {isSubmitting ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
                 {isSubmitting ? "Saving..." : "Save changes"}
               </button>

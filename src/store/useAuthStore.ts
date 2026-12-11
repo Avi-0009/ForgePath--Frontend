@@ -10,6 +10,7 @@ export interface User {
   email: string;
   avatar?: string;
   is_email_verified?: boolean;
+  emailVerificationRequired?: boolean;
 }
 
 type RestoredSession = {
