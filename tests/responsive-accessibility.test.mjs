@@ -13,6 +13,29 @@ test('protected shell provides a skip link, route focus, desktop-only nav and na
   assert.match(shell, /matchMedia\("\(min-width: 48rem\)"\)/);
 });
 
+test('desktop rail expands over the workspace and reserves the full width when pinned', () => {
+  const css = read('src/components/layout/sidebar.css');
+  assert.match(css, /\(min-width: 48rem\) and \(hover: hover\) and \(pointer: fine\)/);
+  assert.match(css, /--sidebar-rail: 4rem/);
+  assert.match(css, /\.forgepath-sidebar-slot\[data-pinned="true"\] \{\s+width: var\(--sidebar-full\)/);
+  assert.match(css, /#forgepath-desktop-sidebar \{\s+position: absolute/);
+  assert.match(css, /--sidebar-close-delay: 120ms/);
+  assert.match(css, /\[data-hovered="true"\]:hover/);
+  assert.match(css, /:has\(:focus-visible, details\[open\], \[aria-haspopup\]\[aria-expanded="true"\]\)/);
+  assert.match(css, /prefers-reduced-motion: reduce/);
+});
+
+test('sidebar pin preference persists locally and the toggle is exclusive to desktop navigation', () => {
+  const shell = read('src/layouts/AppLayout.tsx');
+  const sidebar = read('src/components/layout/Sidebar.tsx');
+  assert.match(shell, /const SIDEBAR_PIN_KEY = "forgepath-sidebar-pinned"/);
+  assert.match(shell, /localStorage\.getItem\(SIDEBAR_PIN_KEY\)/);
+  assert.match(shell, /localStorage\.setItem\(SIDEBAR_PIN_KEY, String\(pinned\)\)/);
+  assert.match(shell, /data-pinned=\{sidebarPinned\}/);
+  assert.match(shell, /<Sidebar isOpen=\{true\} setIsOpen=\{setIsSidebarOpen\} \/>/);
+  assert.match(sidebar, /!props\.isOpen && \(\s*<button[\s\S]*?aria-pressed=\{props\.pinned\}/);
+});
+
 test('shared native modal uses the browser top layer and explicitly cancels on Escape', () => {
   const modal = read('src/components/accessibility/NativeModal.tsx');
   assert.match(modal, /dialog\.showModal\(\)/);

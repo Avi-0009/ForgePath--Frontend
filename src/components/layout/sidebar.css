@@ -1,0 +1,133 @@
+.forgepath-sidebar-pin {
+  display: none;
+}
+
+@media (min-width: 48rem) and (hover: hover) and (pointer: fine) {
+  .forgepath-sidebar-slot {
+    --sidebar-rail: 4rem;
+    --sidebar-full: 13rem;
+    --sidebar-motion: 220ms ease;
+    --sidebar-close-delay: 120ms;
+    width: var(--sidebar-rail);
+  }
+
+  .forgepath-sidebar-slot[data-pinned="true"] {
+    width: var(--sidebar-full);
+  }
+
+  #forgepath-desktop-sidebar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--sidebar-rail);
+    overflow-x: hidden;
+    transition: width var(--sidebar-motion) var(--sidebar-delay, var(--sidebar-close-delay));
+  }
+
+  .forgepath-sidebar-slot[data-pinned="true"] #forgepath-desktop-sidebar,
+  #forgepath-desktop-sidebar[data-hovered="true"]:hover,
+  #forgepath-desktop-sidebar:has(:focus-visible, details[open], [aria-haspopup][aria-expanded="true"]) {
+    --sidebar-delay: 0ms;
+    --sidebar-label-opacity: 1;
+    --sidebar-marker-opacity: 0;
+    --sidebar-pin-visibility: visible;
+    width: var(--sidebar-full);
+  }
+
+  .forgepath-sidebar-slot[data-pinned="false"] #forgepath-desktop-sidebar:is([data-hovered="true"]:hover, :has(:focus-visible, details[open], [aria-haspopup][aria-expanded="true"])) {
+    box-shadow: 12px 0 26px rgb(0 0 0 / 28%);
+  }
+
+  #forgepath-desktop-sidebar .forgepath-sidebar-top {
+    position: relative;
+    padding-inline: 10px;
+  }
+
+  #forgepath-desktop-sidebar .forgepath-sidebar-brand,
+  #forgepath-desktop-sidebar .forgepath-sidebar-account,
+  #forgepath-desktop-sidebar .forgepath-sidebar-link {
+    display: grid;
+    gap: 0;
+  }
+
+  #forgepath-desktop-sidebar .forgepath-sidebar-brand {
+    grid-template-columns: 40px minmax(0, 1fr);
+    padding-inline: 2px 0;
+  }
+
+  #forgepath-desktop-sidebar .forgepath-sidebar-brand .forgepath-sidebar-label {
+    padding-inline-start: 10px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  #forgepath-desktop-sidebar .forgepath-sidebar-brand strong {
+    padding-inline-end: 28px;
+  }
+
+  #forgepath-desktop-sidebar .forgepath-sidebar-account {
+    grid-template-columns: 32px minmax(0, 1fr);
+    padding-inline: 5px 3px;
+  }
+
+  #forgepath-desktop-sidebar nav {
+    padding-inline: 10px;
+    overflow-x: hidden;
+    scrollbar-width: thin;
+  }
+
+  #forgepath-desktop-sidebar .forgepath-sidebar-link {
+    grid-template-columns: 16px minmax(0, 1fr);
+    padding-inline: 14px 6px;
+  }
+
+  #forgepath-desktop-sidebar :is(.forgepath-sidebar-account, .forgepath-sidebar-link) .forgepath-sidebar-label {
+    padding-inline-start: 12px;
+  }
+
+  #forgepath-desktop-sidebar .forgepath-sidebar-label {
+    opacity: var(--sidebar-label-opacity, 0);
+    transition: opacity var(--sidebar-motion) var(--sidebar-delay, var(--sidebar-close-delay));
+  }
+
+  #forgepath-desktop-sidebar .forgepath-sidebar-heading {
+    position: relative;
+  }
+
+  #forgepath-desktop-sidebar .forgepath-sidebar-heading::after {
+    position: absolute;
+    top: 50%;
+    left: 14px;
+    width: 16px;
+    border-top: 1px solid var(--color-app-line-hover);
+    opacity: var(--sidebar-marker-opacity, 1);
+    transition: opacity var(--sidebar-motion) var(--sidebar-delay, var(--sidebar-close-delay));
+    content: "";
+  }
+
+  .forgepath-sidebar-pin {
+    position: absolute;
+    top: 29px;
+    right: 8px;
+    display: grid;
+    width: 26px;
+    height: 26px;
+    place-items: center;
+    visibility: var(--sidebar-pin-visibility, hidden);
+    opacity: var(--sidebar-label-opacity, 0);
+    transition: opacity var(--sidebar-motion) var(--sidebar-delay, var(--sidebar-close-delay)),
+      visibility var(--sidebar-motion) var(--sidebar-delay, var(--sidebar-close-delay));
+  }
+}
+
+@media (min-width: 80rem) and (hover: hover) and (pointer: fine) {
+  .forgepath-sidebar-slot { --sidebar-full: 14rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #forgepath-desktop-sidebar,
+  #forgepath-desktop-sidebar .forgepath-sidebar-label,
+  #forgepath-desktop-sidebar .forgepath-sidebar-heading::after,
+  .forgepath-sidebar-pin {
+    transition: none !important;
+  }
+}

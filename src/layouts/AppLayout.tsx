@@ -6,14 +6,28 @@ import AppHeader from "../components/layout/AppHeader";
 import NativeModal from "../components/accessibility/NativeModal";
 import { useRestoreProjectOnStartup } from "../components/repositories/useRestoreProjectOnStartup";
 
+const SIDEBAR_PIN_KEY = "forgepath-sidebar-pinned";
+
+const readSidebarPin = () => {
+  try { return window.localStorage.getItem(SIDEBAR_PIN_KEY) === "true"; }
+  catch { return false; }
+};
+
 const AppLayout = () => {
   useRestoreProjectOnStartup();
   const location = useLocation();
   const [sidebarOpenPath, setSidebarOpenPath] = useState<string | null>(null);
+  const [sidebarPinned, setSidebarPinned] = useState(readSidebarPin);
   const isSidebarOpen = sidebarOpenPath === location.pathname;
   const mainRef = useRef<HTMLElement>(null);
   const previousPath = useRef(location.pathname);
   const setIsSidebarOpen = (open: boolean) => setSidebarOpenPath(open ? location.pathname : null);
+  const toggleSidebarPin = () => {
+    const pinned = !sidebarPinned;
+    setSidebarPinned(pinned);
+    try { window.localStorage.setItem(SIDEBAR_PIN_KEY, String(pinned)); }
+    catch { /* Keep the current preference when browser storage is unavailable. */ }
+  };
 
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 48rem)");
@@ -37,8 +51,8 @@ const AppLayout = () => {
       <a className="forgepath-skip-link" href="#forgepath-main-content" onClick={(event) => {
         event.preventDefault(); mainRef.current?.focus();
       }}>Skip to main content</a>
-      <div className="hidden h-full shrink-0 md:flex">
-        <Sidebar isOpen={false} setIsOpen={setIsSidebarOpen} />
+      <div className="forgepath-sidebar-slot relative z-40 hidden h-full shrink-0 md:flex" data-pinned={sidebarPinned}>
+        <Sidebar isOpen={false} pinned={sidebarPinned} onTogglePin={toggleSidebarPin} />
       </div>
       {isSidebarOpen && (
         <NativeModal drawer label="Main navigation" onCancel={() => setIsSidebarOpen(false)} returnFocusId="forgepath-open-navigation">

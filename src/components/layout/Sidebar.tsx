@@ -1,5 +1,5 @@
 
-import type { ComponentType } from "react";
+import { useState, type ComponentType } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -10,6 +10,7 @@ import {
   GitPullRequest,
   LayoutDashboard,
   ListTodo,
+  Pin,
   Search,
   Settings,
   ShieldAlert,
@@ -17,11 +18,11 @@ import {
 
 import { useAuthStore } from "../../store/useAuthStore";
 import logo from "../../assets/forgepath.svg";
+import "./sidebar.css";
 
-interface SidebarProps {
-  isOpen: boolean;
-  setIsOpen: (value: boolean) => void;
-}
+type SidebarProps =
+  | { isOpen: true; setIsOpen: (value: boolean) => void }
+  | { isOpen: false; pinned: boolean; onTogglePin: () => void };
 
 interface NavigationItem {
   label: string;
@@ -111,8 +112,8 @@ const NavigationGroup = ({
 }) => {
   return (
     <div className="space-y-2">
-      <h2 className="px-3 text-micro font-bold uppercase tracking-eyebrow text-app-dim">
-        {title}
+      <h2 className="forgepath-sidebar-heading px-3 text-micro font-bold uppercase tracking-eyebrow text-app-dim">
+        <span className="forgepath-sidebar-label">{title}</span>
       </h2>
 
       <div className="space-y-1">
@@ -127,7 +128,7 @@ const NavigationGroup = ({
               onClick={onNavigate}
               className={({ isActive }) =>
                 [
-                  "flex min-h-11 items-center gap-3 md:min-h-9",
+                  "forgepath-sidebar-link flex min-h-11 items-center gap-3 md:min-h-9",
                   "rounded-lg px-3 py-2 text-xs",
                   "transition-colors",
                   isActive
@@ -141,7 +142,7 @@ const NavigationGroup = ({
                 aria-hidden={true}
               />
 
-              <span className="min-w-0 flex-1 truncate">
+              <span className="forgepath-sidebar-label min-w-0 flex-1 truncate">
                 {item.label}
               </span>
 
@@ -158,11 +159,10 @@ const NavigationGroup = ({
   );
 };
 
-const Sidebar = ({
-  isOpen,
-  setIsOpen,
-}: SidebarProps) => {
+const Sidebar = (props: SidebarProps) => {
+  const { isOpen } = props;
   const navigate = useNavigate();
+  const [hovered, setHovered] = useState(false);
 
   const isAuthenticated = useAuthStore(
     (state) => state.isAuthenticated
@@ -170,22 +170,32 @@ const Sidebar = ({
 
   const user = useAuthStore((state) => state.user);
 
-  const closeSidebar = () => setIsOpen(false);
+  const closeSidebar = () => {
+    if (props.isOpen) props.setIsOpen(false);
+  };
 
   return (
     <aside
       id={isOpen ? "forgepath-sidebar" : "forgepath-desktop-sidebar"}
       aria-label="Main navigation"
+      data-hovered={!isOpen && hovered}
+      onPointerEnter={isOpen ? undefined : (event) => {
+        if (event.pointerType === "mouse" || event.pointerType === "pen") setHovered(true);
+      }}
+      onPointerLeave={isOpen ? undefined : (event) => {
+        if (event.pointerType === "mouse" || event.pointerType === "pen") setHovered(false);
+      }}
       className={[
         "flex min-h-0 shrink-0 flex-col bg-app-panel",
         isOpen ? "w-full flex-1 overflow-y-auto" : "h-full w-52 border-r border-app-line xl:w-56",
       ].join(" ")}
     >
-      <div className="shrink-0 px-4 pb-4 pt-6">
+      <div className="forgepath-sidebar-top shrink-0 px-4 pb-4 pt-6">
         <NavLink
           to="/"
           onClick={closeSidebar}
-          className="flex items-center gap-3 px-2"
+          aria-label={isOpen ? undefined : "ForgePath home"}
+          className="forgepath-sidebar-brand flex items-center gap-3 px-2"
         >
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-app-accent">
             <img
@@ -195,7 +205,7 @@ const Sidebar = ({
             />
           </div>
 
-          <div className="min-w-0">
+          <div className="forgepath-sidebar-label min-w-0">
             <strong className="block truncate font-manrope text-lg font-extrabold tracking-tight text-app-text">
               ForgePath
             </strong>
@@ -206,17 +216,31 @@ const Sidebar = ({
           </div>
         </NavLink>
 
+        {!props.isOpen && (
+          <button
+            type="button"
+            aria-label="Pin sidebar"
+            aria-pressed={props.pinned}
+            onClick={props.onTogglePin}
+            title={props.pinned ? "Unpin sidebar" : "Pin sidebar"}
+            className="forgepath-sidebar-pin rounded-md text-app-muted hover:bg-app-btn hover:text-app-text aria-pressed:bg-app-accent-soft-hover aria-pressed:text-app-accent"
+          >
+            <Pin size={15} aria-hidden="true" />
+          </button>
+        )}
+
         {isAuthenticated ? (
           <NavLink
             to="/profile"
             onClick={closeSidebar}
-            className="mt-4 flex min-h-11 items-center gap-3 rounded-md border border-app-line bg-app-panel2 p-2 transition-colors hover:border-app-line-hover"
+            aria-label={isOpen ? undefined : (user?.name ? `Profile for ${user.name}` : "Profile")}
+            className="forgepath-sidebar-account mt-4 flex min-h-11 items-center gap-3 rounded-md border border-app-line bg-app-panel2 p-2 transition-colors hover:border-app-line-hover"
           >
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-app-panel3 text-xs font-bold text-app-text">
               {user?.name?.charAt(0)?.toUpperCase() || "F"}
             </span>
 
-            <span className="min-w-0 flex-1">
+            <span className="forgepath-sidebar-label min-w-0 flex-1">
               <strong className="block truncate text-xs font-semibold text-app-text">
                 {user?.name || "Personal workspace"}
               </strong>
