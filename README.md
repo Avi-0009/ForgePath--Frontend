@@ -11,7 +11,9 @@
 
 ForgePath is a browser workspace for reviewing a local codebase and following a proposed change from finding to tested revision. Select a folder, upload a snapshot, inspect evidence, and decide what may run or change. A Git hosting account is unnecessary.
 
-The hosted beta serves the React application on Vercel and proxies API requests to Render. Sign-in, session refresh, logout and protected-route navigation were verified on the deployment. Durable uploaded source, initial AI reviews and isolated Test Lab execution are pending for the hosted environment. The route guide describes features available with the local stack.
+The private hosted deployment serves the React application on Vercel and proxies API requests to Render. It supports persistent uploaded snapshots, initial AI reviews, source-backed Investigation, planning and patch review. The hosted Stockroom verification covered a saved baseline, the exact checkout proposal, test-bound approval, browser-local application, snapshot synchronization and a final pytest run. The targeted checkout defect was resolved without new failures.
+
+Investigation conversations are scoped to the project owner and tied to the source snapshot. On the live deployment, a saved conversation and its question and answer survived a backend redeployment in PostgreSQL. Local installations can continue to use SQLite.
 
 ![ForgePath sign-in page on the live Vercel deployment](docs/images/live-sign-in.png)
 
@@ -30,13 +32,15 @@ The hosted beta serves the React application on Vercel and proxies API requests 
 | `/approvals` | Inspect project decisions and legacy checkpoints before submitting a decision |
 | `/settings`, `/profile` | Configure personal AI providers, manage profile details and sign out |
 | `/workspace` | Work with a separately authorized server workspace |
-| `/auth`, `/signup`, `/forgot-password` | Sign in, register or recover an account |
+| `/auth`, `/signup`, `/forgot-password` | Sign in, register if admitted by the server, or recover an account |
 
 ### A typical repair
 
 Start in **Repositories**. A saved snapshot has an identity, file count and size. Review findings can become persistent tasks. Approving a plan, generating a patch, running a test and applying a change are separate actions.
 
 In **Test Lab**, choose the project and execution target. A candidate run uses the proposed content inside a disposable sandbox. The history records queue wait separately from execution time. Inspect the exact snapshot and patch evidence before approving a repair, particularly when a suite still has failing tests. An authorized failure investigation or repair can call the selected provider.
+
+On the hosted deployment, pytest is the only runner and new submissions are normally paused. An operator opens a window after the worker is ready. While paused, you can still view saved jobs and compare evidence. Local deployments can offer pytest, npm and Go when the corresponding runners are configured. Test Lab reads availability from the backend.
 
 To **apply locally**, grant access to the matching folder in a supported browser. ForgePath checks the approved content, verifies the write and uploads the new snapshot. If the local write succeeds and upload is interrupted, follow the synchronization recovery action for that folder. Keep earlier task and test records as evidence for their original snapshot.
 
@@ -91,10 +95,10 @@ The provided Dockerfile builds with Node and serves the output with Nginx. The b
 ### Troubleshooting
 
 - **Signed out after refresh:** check the API origin, cookie policy, HTTPS trust and backend availability.
-- **Project exists but its snapshot is missing:** compare the API's active storage directory with the environment used to upload it.
-- **Job remains queued:** check Test Lab's heartbeat and the separate test worker. A runner image alone cannot consume the queue.
+- **Project exists but its snapshot is missing:** verify the project and snapshot identity. For a local deployment, check that the API and worker share the configured snapshot store.
+- **Test submissions are paused or a job remains queued:** check the notice, worker heartbeat and job phase in Test Lab. The execution timeout begins when the runner starts.
 - **Candidate disappeared:** refresh the project. A changed snapshot, changed proposal, rejection or completed application affects eligibility.
 - **Folder access lost:** reopen the same origin and reconnect the intended folder. Review identity checks before any local write.
 - **Direct URL returns an HTTP 404:** configure SPA fallback on the static host and keep API requests routed to the backend.
 
-Unrestricted public sandbox execution and production recovery are outside the browser's security boundary. Live recovery drills and authenticated visual checks on deployment infrastructure remain necessary for release sign-off.
+The verified hosted workflow is limited to admitted accounts. Folder selection and local application require a browser that supports the File System Access API and permission to the intended folder. Hosted npm and Go remain future additions. The Investigation persistence check used source retrieval with semantic retrieval disabled. See the [backend operations guide](https://github.com/Avi-0009/ForgePath--Backend#hosted-test-lab-operations) for worker availability and recovery.
