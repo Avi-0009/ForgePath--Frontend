@@ -36,6 +36,7 @@ import {
 } from "../../Api/ProjectActivation";
 import { collectLocalSnapshot, computeSnapshotSha256 } from "./LocalSnapshot";
 import { verifyAndRememberLocalFolder } from "./ReconnectLocalFolder";
+import { folderEntries, getNativeDirectoryPicker, readOnlyFolderFromFiles, supportsDirectoryInput, type FolderEntry, type LocalFolder } from "./ReadOnlyFolder";
 import {
   folderPermission,
   forgetFolder,
@@ -46,22 +47,15 @@ import {
 import { forgetDeletedProject, getActiveProjectId, setActiveProjectId, useActiveProjectId, useRestoreLastProject } from "../../store/useActiveProjectId";
 import { getProjectTestSnapshot } from "../../Api/Engineering";
 
-type BrowserWithPicker = Window & {
-  showDirectoryPicker?: (options?: {
-    id?: string;
-    mode?: "read" | "readwrite";
-  }) => Promise<FileSystemDirectoryHandle>;
-};
-
 type Entry = {
   name: string;
   kind: "file" | "directory";
-  handle: FileSystemHandle;
+  handle: FolderEntry;
 };
 
 type FolderLocation = {
   name: string;
-  handle: FileSystemDirectoryHandle;
+  handle: LocalFolder;
 };
 
 const MAX_ENTRIES = 300;
@@ -188,16 +182,12 @@ const isPreviewable = (name: string): boolean => {
 };
 
 const listDirectory = async (
-  directory: FileSystemDirectoryHandle,
+  directory: LocalFolder,
 ): Promise<{ entries: Entry[]; truncated: boolean }> => {
   const entries: Entry[] = [];
   let truncated = false;
 
-  const iterable = directory as unknown as {
-    values: () => AsyncIterable<FileSystemHandle>;
-  };
-
-  for await (const handle of iterable.values()) {
+  for await (const handle of folderEntries(directory)) {
     if (isBlocked(handle.name, handle.kind)) {
       continue;
     }
@@ -237,6 +227,10 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
   const [availabilityRevision, setAvailabilityRevision] = useState(0);
   const [recoveryProjectId, setRecoveryProjectId] = useState<string | null>(null);
   const reconnectingRef = useRef(false);
+  const readOnlyInput = useRef<HTMLInputElement>(null);
+  const readOnlySelection = useRef<((files: File[]) => Promise<void>) | null>(null);
+  const canSelectReadOnly = supportsDirectoryInput();
+  const canOpenNative = Boolean(getNativeDirectoryPicker());
   const [reconnectNotice, setReconnectNotice] = useState<{ error: boolean; message: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ActivatedProject | null>(null);
   const [deleteError, setDeleteError] = useState("");
@@ -308,8 +302,9 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
   };
 
   const [preparedSnapshot, setPreparedSnapshot] = useState<{
-    handle: FileSystemDirectoryHandle;
+    handle: LocalFolder;
     files: number;
+    sha256: string;
     assetPaths: string[];
     bytes: number;
     skipped: number;
@@ -349,7 +344,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
         }));
         if (!cancelled) setSavedData({ userId, folders, permissions });
       } catch {
-        if (!cancelled) setError("Unable to load previously saved folder permissions.");
+        if (!cancelled) setError("Saved folder access is unavailable in this browser. Use a fresh folder selection to continue.");
       }
     })();
 
@@ -478,10 +473,12 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
 
     try {
       const snapshot = await collectLocalSnapshot(current.handle);
+      const sha256 = await computeSnapshotSha256(snapshot.files);
 
       setPreparedSnapshot({
         handle: current.handle,
         files: snapshot.files.length,
+        sha256,
         assetPaths: snapshot.assetPaths,
         bytes: snapshot.totalBytes,
         skipped: snapshot.skippedFiles,
@@ -520,9 +517,11 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
 
     try {
       const snapshot = await collectLocalSnapshot(current.handle);
+      const sha256 = await computeSnapshotSha256(snapshot.files);
       if (!guard()) return;
 
       if (
+        sha256 !== preparedSnapshot.sha256 ||
         snapshot.files.length !== preparedSnapshot.files ||
         snapshot.totalBytes !== preparedSnapshot.bytes ||
         JSON.stringify(snapshot.assetPaths) !== JSON.stringify(preparedSnapshot.assetPaths) ||
@@ -584,28 +583,21 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
       setPreparedSnapshot(null);
       setPendingProjectId(null);
 
-      try {
-        await saveFolder(userId, project.id, current.handle);
-        setSavedData((previous) => ({
-          userId,
-          folders: [
-            {
-              id: `${userId}:${project.id}`,
-              userId,
-              projectId: project.id,
-              folderName: current.name,
-              handle: current.handle,
-            },
-            ...(previous?.userId === userId ? previous.folders : [])
-              .filter((item) => item.projectId !== project.id),
-          ],
-          permissions: {
-            ...(previous?.userId === userId ? previous.permissions : {}),
-            [`${userId}:${project.id}`]: "granted",
-          },
-        }));
-      } catch {
-        setError("Project saved, but this browser could not remember the folder handle.");
+      const handle = current.handle;
+      if (!("readOnly" in handle)) {
+        try {
+          await saveFolder(userId, project.id, handle);
+          if (!guard()) return;
+          const id = `${userId}:${project.id}`;
+          setSavedData((previous) => ({
+            userId,
+            folders: [{ id, userId, projectId: project.id, folderName: current.name, handle },
+              ...(previous?.userId === userId ? previous.folders : []).filter((item) => item.projectId !== project.id)],
+            permissions: { ...(previous?.userId === userId ? previous.permissions : {}), [id]: "granted" },
+          }));
+        } catch {
+          if (guard()) setError("Project saved, but this browser could not remember the folder handle.");
+        }
       }
 
       if (!guard()) return;
@@ -742,63 +734,73 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
     }
   };
 
-  const reconnectLocalFolder = async (projectId: string) => {
+  const selectReadOnlyFolder = (onSelect: (folder: LocalFolder) => Promise<void>) => {
+    const isCurrent = createWorkspaceRequestGuard();
+    readOnlySelection.current = async (files) => {
+      if (isCurrent()) await onSelect(readOnlyFolderFromFiles(files));
+    };
+    readOnlyInput.current?.click();
+  };
+
+  const reconnectLocalFolder = async (projectId: string, selected?: LocalFolder) => {
     if (!token || !userId || loading || deletingRef.current || reconnectingRef.current) return;
     const guard = createWorkspaceRequestGuard();
-    const picker = (window as BrowserWithPicker).showDirectoryPicker;
+    const picker = getNativeDirectoryPicker();
     setReconnectNotice(null);
-    if (!picker || !window.isSecureContext) {
-      setReconnectNotice({ error: true, message: "Use a supported browser on localhost or HTTPS to reconnect a folder." });
-      return;
-    }
+    if (!selected && !picker) return;
     reconnectingRef.current = true;
     setLoading(true);
     try {
       // The picker must be invoked directly from the user gesture, before any await.
-      const handle = await picker.call(window, { id: "forgepath-local-repository", mode: "read" });
+      const handle = selected ?? await picker!.call(window, { id: "forgepath-local-repository", mode: "read" });
       if (!guard()) return;
+      let remembered = false;
       const verified = await verifyAndRememberLocalFolder(projectId, {
         readSnapshot: () => getProjectTestSnapshot(token, projectId),
         hashFolder: async () => computeSnapshotSha256((await collectLocalSnapshot(handle)).files),
-        remember: () => saveFolder(userId, projectId, handle),
+        remember: async () => {
+          if ("readOnly" in handle) return;
+          try {
+            await saveFolder(userId, projectId, handle);
+            remembered = true;
+          } catch {
+            // Snapshot verification is useful even when storage is blocked.
+          }
+        },
         isCurrent: guard,
       });
       if (!guard()) return;
-      const id = `${userId}:${projectId}`;
-      setSavedData((previous) => ({
-        userId,
-        folders: [{ id, userId, projectId, folderName: handle.name, handle },
-          ...(previous?.userId === userId ? previous.folders : []).filter((folder) => folder.projectId !== projectId)],
-        permissions: { ...(previous?.userId === userId ? previous.permissions : {}), [id]: "granted" },
-      }));
-      setReconnectNotice({ error: false, message: `Local folder reconnected to snapshot ${verified.snapshot_id.slice(0, 8)}. No snapshot uploaded and no AI review started.` });
+      if (remembered && !("readOnly" in handle)) {
+        const id = `${userId}:${projectId}`;
+        setSavedData((previous) => ({
+          userId,
+          folders: [{ id, userId, projectId, folderName: handle.name, handle },
+            ...(previous?.userId === userId ? previous.folders : []).filter((folder) => folder.projectId !== projectId)],
+          permissions: { ...(previous?.userId === userId ? previous.permissions : {}), [id]: "granted" },
+        }));
+      }
+      const result = remembered ? "Local folder reconnected to" : "Selected folder matches";
+      setReconnectNotice({ error: false, message: `${result} snapshot ${verified.snapshot_id.slice(0, 8)}. ${remembered ? "" : "The browser did not save folder access. "}No snapshot uploaded and no AI review started.` });
     } catch (cause) {
       if (!guard()) return;
       if (cause instanceof DOMException && cause.name === "AbortError") return;
-      setReconnectNotice({ error: true, message: cause instanceof Error ? cause.message : "Unable to reconnect the local folder." });
+      const fallback = !selected && canSelectReadOnly ? " Use Verify folder (read-only) to check without a saved handle." : "";
+      setReconnectNotice({ error: true, message: (cause instanceof Error ? cause.message : "Unable to reconnect the local folder.") + fallback });
     } finally {
       reconnectingRef.current = false;
       if (guard()) setLoading(false);
     }
   };
 
-  const openFolder = async (restoreId?: string) => {
+  const openFolder = async (restoreId?: string, selected?: LocalFolder) => {
     if (loading || deletingRef.current) return;
     const guard = createWorkspaceRequestGuard();
-    const picker = (window as BrowserWithPicker)
-      .showDirectoryPicker;
-
-    if (!picker || !window.isSecureContext) {
-      setError(
-        "This browser cannot open local folders here. " +
-        "Use a supported browser on localhost or HTTPS.",
-      );
-      return;
-    }
+    const picker = getNativeDirectoryPicker();
+    if (!selected && !picker) return;
 
     try {
       // Call the picker directly from the click handler.
-      const handle = await picker.call(window, {
+      const handle = selected ?? await picker!.call(window, {
         id: "forgepath-local-repository",
         mode: "read",
       });
@@ -829,25 +831,27 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
         return;
       }
 
+      if (!guard()) return;
+      const fallback = !selected && canSelectReadOnly ? " Choose the read-only folder option to continue." : "";
       setError(
-        cause instanceof Error
+        (cause instanceof Error
           ? cause.message
-          : "Unable to open the selected folder.",
+          : "Unable to open the selected folder.") + fallback,
       );
     } finally {
-      setLoading(false);
+      if (guard()) setLoading(false);
     }
   };
 
   const enterFolder = async (entry: Entry) => {
-    if (entry.kind !== "directory" || loading) return;
+    if (entry.handle.kind !== "directory" || loading) return;
 
     try {
       setLoading(true);
       setError("");
 
       const handle =
-        entry.handle as FileSystemDirectoryHandle;
+        entry.handle;
       const result = await listDirectory(handle);
 
       setLocations((previous) => [
@@ -893,7 +897,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
 
   const openFile = async (entry: Entry) => {
     if (
-      entry.kind !== "file" ||
+      entry.handle.kind !== "file" ||
       isBlocked(entry.name, "file")
     ) {
       return;
@@ -908,7 +912,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
       setLoading(true);
       setError("");
 
-      const handle = entry.handle as FileSystemFileHandle;
+      const handle = entry.handle;
       const file = await handle.getFile();
 
       if (file.size > MAX_PREVIEW_BYTES) {
@@ -987,6 +991,16 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
 
   return (
     <section className="min-w-0 overflow-hidden rounded-panel border border-app-line bg-app-panel shadow-panel">
+      {canSelectReadOnly && <input ref={readOnlyInput} type="file" hidden {...{ webkitdirectory: "" }}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          const select = readOnlySelection.current;
+          readOnlySelection.current = null;
+          if (files.length && select) {
+            void select(files).catch((cause) => setError(cause instanceof Error ? cause.message : "Unable to read this folder."));
+          }
+        }} />}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-app-line p-4 sm:p-5">
         <div>
           <h2 className="text-[13px] font-bold text-app-text">
@@ -1009,7 +1023,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
             </button>
           )}
 
-          <button
+          {canOpenNative && <button
             type="button"
             onClick={() => void openFolder()}
             disabled={loading}
@@ -1024,7 +1038,14 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
               <FolderOpen size={15} />
             )}
             Open local folder
-          </button>
+          </button>}
+          {canSelectReadOnly && <button type="button" className={canOpenNative ? "btn" : "btn btn-primary"} disabled={loading}
+            onClick={() => selectReadOnlyFolder((folder) => openFolder(undefined, folder))}>
+            Import folder (read-only)
+          </button>}
+          {!canOpenNative && !canSelectReadOnly && <p className="text-xs text-app-muted">
+            Folder selection is unavailable here. Open ForgePath over HTTPS or localhost in a browser with folder selection, or open a saved session.
+          </p>}
         </div>
       </div>
 
@@ -1117,7 +1138,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
                     </div>
 
                     <div className="flex shrink-0 flex-wrap items-start gap-2 sm:justify-end">
-                      {snapshotState === "missing" ? (
+                      {snapshotState === "missing" ? (canOpenNative &&
                         <button type="button" disabled={loading || deleting} className="btn text-xs"
                           onClick={() => void openFolder(project.id)}>{project.status === "created" ? "Attach folder" : "Restore snapshot"}</button>
                       ) : snapshotState === "unavailable" ? (
@@ -1129,11 +1150,24 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
                           Open session
                         </button>
                       )}
-                      {snapshotState === "ready" && (
+                      {snapshotState === "missing" && canSelectReadOnly && (
+                        <button type="button" disabled={loading || deleting} className="btn text-xs"
+                          onClick={() => selectReadOnlyFolder((folder) => openFolder(project.id, folder))}>
+                          {project.status === "created" ? "Attach folder (read-only)" : "Restore snapshot (read-only)"}
+                        </button>
+                      )}
+                      {snapshotState === "ready" && canOpenNative && (
                         <button type="button" disabled={loading || deleting} className="btn text-xs"
                           aria-label={`Reconnect local folder for ${project.name} (${project.id.slice(0, 8)})`}
                           onClick={() => void reconnectLocalFolder(project.id)}>
                           <FolderOpen size={13} aria-hidden="true" /> Reconnect local folder
+                        </button>
+                      )}
+                      {snapshotState === "ready" && canSelectReadOnly && (
+                        <button type="button" disabled={loading || deleting} className="btn text-xs"
+                          aria-label={`Verify folder (read-only) for ${project.name} (${project.id.slice(0, 8)})`}
+                          onClick={() => selectReadOnlyFolder((folder) => reconnectLocalFolder(project.id, folder))}>
+                          Verify folder (read-only)
                         </button>
                       )}
                       <details className="relative" onKeyDown={(event) => {
@@ -1248,6 +1282,9 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
           </div>
         ) : (
           <>
+            {"readOnly" in root.handle && <p className="mb-3 text-xs text-app-muted">
+              Read-only selection. ForgePath uses these files for preview and confirmed uploads. Select the folder again after editing or reloading.
+            </p>}
             <div
               aria-label="Folder location"
               className="mb-3 flex flex-wrap items-center gap-1 text-2xs"

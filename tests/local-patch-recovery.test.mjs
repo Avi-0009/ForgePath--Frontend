@@ -9,8 +9,10 @@ const asModule = (code) => `data:text/javascript;base64,${Buffer.from(code).toSt
 const compile = (name) => ts.transpileModule(readFileSync(new URL(`../src/components/repositories/${name}.ts`, import.meta.url), "utf8"), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const snapshotModule = asModule(compile("LocalSnapshot"));
-const { computeSnapshotSha256, sha256Text } = await import(snapshotModule);
+const folderModule = asModule(compile("ReadOnlyFolder"));
+const { readOnlyFolderFromFiles } = await import(folderModule);
+const snapshotModule = asModule(compile("LocalSnapshot").replace('"./ReadOnlyFolder"', JSON.stringify(folderModule)));
+const { collectLocalSnapshot, computeSnapshotSha256, sha256Text } = await import(snapshotModule);
 const mockModule = asModule(`
   export const prepareProjectReviewTaskPatchApplication = (...args) => globalThis.__tl093.authorize(...args);
   export const uploadProjectSnapshot = (...args) => globalThis.__tl093.upload(...args);
@@ -22,7 +24,8 @@ const appSource = compile("LocalPatchApplication")
   .replaceAll('"../../Api/ProjectActivation"', JSON.stringify(mockModule))
   .replaceAll('"./SavedFolderAccess"', JSON.stringify(mockModule))
   .replaceAll('"./LocalSnapshot"', JSON.stringify(snapshotModule));
-const { applyApprovedPatchToSavedFolder: apply } = await import(asModule(appSource));
+const { applyApprovedPatchToSavedFolder: apply, synchronizeManuallyAppliedPatch: synchronize } = await import(asModule(appSource));
+const selected = (path, content = "x = 1\n") => Object.assign(new File([content], path.split("/").at(-1)), { webkitRelativePath: path });
 
 const fixture = async () => {
   const before = "value = 1\n";
@@ -54,8 +57,47 @@ const fixture = async () => {
     },
   };
   globalThis.__tl093 = ops;
-  return { files, auth, calls, ops, run: (isCurrent = () => true) => apply("token", "owner", "project", task, isCurrent), before, after };
+  const runManual = (isCurrent = () => true) => synchronize("token", "project", task,
+    readOnlyFolderFromFiles([...files].map(([name, content]) => selected(`project/${name}`, content))), isCurrent);
+  return { files, auth, calls, ops, run: (isCurrent = () => true) => apply("token", "owner", "project", task, isCurrent), runManual, before, after };
 };
+
+test("read-only folder input uses the same exclusions, nested paths and asset metadata", async () => {
+  const folder = readOnlyFolderFromFiles([
+    selected("repo/src/app.py"), selected("repo/.env"), selected("repo/node_modules/x.js"),
+    selected("repo/logo.svg", "SVG bytes must not be uploaded"),
+  ]);
+  const snapshot = await collectLocalSnapshot(folder);
+  assert.deepEqual(snapshot.files, [{ relative_path: "src/app.py", content: "x = 1\n" }]);
+  assert.deepEqual(snapshot.assetPaths, ["logo.svg"]);
+});
+
+test("read-only folder input rejects mixed roots, traversal, bare and conflicting paths", () => {
+  for (const paths of [
+    ["repo/a.py", "other/b.py"], ["repo/../x.py"], ["repo//x.py"], ["repo/x\\y.py"], ["a.py"],
+    ["repo/a.py", "repo/a.py"], ["repo/src", "repo/src/a.py"],
+  ]) assert.throws(() => readOnlyFolderFromFiles(paths.map((path) => selected(path))));
+});
+
+test("read-only patch sync uploads only the exact approved base and hash without storage or write permissions", async () => {
+  const f = await fixture();
+  f.ops.folder = () => assert.fail("read-only sync must not load a saved handle");
+  f.files.set("target.py", f.after);
+  assert.equal((await f.runManual()).snapshot_id, "updated");
+  assert.deepEqual(f.calls, { writes: 0, uploads: 1, permissions: 0, authorizations: 1 });
+});
+
+test("read-only patch sync rejects missing patches, extra edits, stale snapshots and stale account state", async () => {
+  const f = await fixture();
+  await assert.rejects(f.runManual(), /approved patch is missing/);
+  f.files.set("target.py", f.after);
+  f.files.set("other.py", "unrelated = True\n");
+  await assert.rejects(f.runManual(), /unrelated source changes/);
+  f.auth.snapshot_id = "other-base";
+  await assert.rejects(f.runManual(), /changed patch authorization/);
+  await assert.rejects(f.runManual(() => false), /session or project selection changed/);
+  assert.equal(f.calls.uploads, 0);
+});
 
 test("normal approved application writes once and uploads exact expected base", async () => {
   const f = await fixture();

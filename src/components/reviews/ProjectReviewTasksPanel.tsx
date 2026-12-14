@@ -24,7 +24,8 @@ import {
   type ProjectReviewTask,
 } from "../../Api/ProjectReviewTasks";
 import { decideProjectPlan } from "../../Api/ProjectWorkflows";
-import { applyApprovedPatchToSavedFolder } from "../repositories/LocalPatchApplication";
+import { applyApprovedPatchToSavedFolder, synchronizeManuallyAppliedPatch } from "../repositories/LocalPatchApplication";
+import { getNativeDirectoryPicker, readOnlyFolderFromFiles, supportsDirectoryInput, type ReadOnlyFolder } from "../repositories/ReadOnlyFolder";
 
 import { useActiveProjectId, getActiveProjectId, getProjectSelectionRevision } from "../../store/useActiveProjectId";
 import { createWorkspaceRequestGuard } from "../../store/useWorkspaceStore";
@@ -65,6 +66,9 @@ const ProjectReviewTasksPanel = () => {
   const [applyingTaskId, setApplyingTaskId] = useState<string | null>(null);
   const applyInFlight = useRef(false);
   const applyMounted = useRef(false);
+  const patchFolderInput = useRef<HTMLInputElement>(null);
+  const patchFolderSelection = useRef<((files: File[]) => Promise<void>) | null>(null);
+  const canSelectPatchFolder = supportsDirectoryInput();
   useEffect(() => {
     applyMounted.current = true;
     return () => { applyMounted.current = false; };
@@ -436,10 +440,11 @@ const ProjectReviewTasksPanel = () => {
     }
   };
 
-  const applyPatch = async (task: ProjectReviewTask) => {
+  const applyPatch = async (task: ProjectReviewTask, folder?: ReadOnlyFolder) => {
     if (!token || !userId || !projectId || busyTaskId || applyInFlight.current || !task.patch ||
         task.patch_status !== "approved" || !task.is_current_snapshot) return;
-    if (!window.confirm(
+    if (!window.confirm(folder ?
+      "Verify the selected folder and upload the exact approved patch as a new snapshot? ForgePath will only read your local files." :
       `Apply the approved change to ${task.path} in your connected local folder? ` +
       "ForgePath will verify the whole folder and upload only the exact approved transition. " +
       "If already written, it will synchronize without rewriting; otherwise this writes to your local source code.",
@@ -456,7 +461,8 @@ const ProjectReviewTasksPanel = () => {
     setErrorData(null);
     setSuccessData(null);
     try {
-      const receipt = await applyApprovedPatchToSavedFolder(
+      const receipt = folder ? await synchronizeManuallyAppliedPatch(token, projectId, task, folder, isCurrent) :
+        await applyApprovedPatchToSavedFolder(
         token,
         userId,
         projectId,
@@ -466,7 +472,8 @@ const ProjectReviewTasksPanel = () => {
       if (!isCurrent()) return;
       setSuccessData({
         projectId,
-        message: `Patch applied and snapshot ${receipt.snapshot_id.slice(0, 8)} uploaded.`,
+        message: folder ? `Approved patch synchronized. Snapshot ${receipt.snapshot_id.slice(0, 8)} uploaded.` :
+          `Patch applied and snapshot ${receipt.snapshot_id.slice(0, 8)} uploaded.`,
       });
       setLoading(true);
       setReload((previous) => previous + 1);
@@ -485,6 +492,22 @@ const ProjectReviewTasksPanel = () => {
     }
   };
 
+  const selectPatchFolder = (task: ProjectReviewTask) => {
+    if (!userId || !projectId) return;
+    const guard = createWorkspaceRequestGuard();
+    const revision = getProjectSelectionRevision(userId);
+    patchFolderSelection.current = async (files) => {
+      if (!applyMounted.current || !guard() || getActiveProjectId(userId) !== projectId ||
+          getProjectSelectionRevision(userId) !== revision) return;
+      try {
+        await applyPatch(task, readOnlyFolderFromFiles(files));
+      } catch (cause) {
+        setErrorData({ projectId, message: cause instanceof Error ? cause.message : "Unable to read the selected folder." });
+      }
+    };
+    patchFolderInput.current?.click();
+  };
+
 
   if (!projectId) {
     return null;
@@ -493,6 +516,14 @@ const ProjectReviewTasksPanel = () => {
 
   return (
     <section className="mb-6 rounded-panel border border-app-line bg-app-panel p-4 shadow-panel sm:p-5">
+      {canSelectPatchFolder && <input ref={patchFolderInput} type="file" hidden {...{ webkitdirectory: "" }}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          const select = patchFolderSelection.current;
+          patchFolderSelection.current = null;
+          if (files.length && select) void select(files);
+        }} />}
 
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -875,7 +906,7 @@ const ProjectReviewTasksPanel = () => {
 
                   {task.patch_status === "approved" && task.is_current_snapshot && (
                     <div className="flex flex-wrap gap-2 border-t border-app-line p-3">
-                      <button
+                      {Boolean(getNativeDirectoryPicker()) && <button
                         type="button"
                         disabled={busyTaskId !== null}
                         onClick={() => void applyPatch(task)}
@@ -889,7 +920,12 @@ const ProjectReviewTasksPanel = () => {
                         {applyingTaskId === task.id
                           ? "Verifying and applying..."
                           : "Apply to local folder"}
-                      </button>
+                      </button>}
+
+                      {canSelectPatchFolder && <button type="button" disabled={busyTaskId !== null}
+                        onClick={() => selectPatchFolder(task)} className="btn text-xs">
+                        Synchronize manually applied patch
+                      </button>}
 
                       <button
                         type="button"
@@ -912,8 +948,8 @@ const ProjectReviewTasksPanel = () => {
                       </button>
 
                       <p className="w-full text-micro text-app-dim">
-                        Local apply requires the exact connected folder and explicit browser write access.
-                        ForgePath revalidates hashes, writes one existing file, then uploads a new snapshot.
+                        Local apply requires a matching connected folder and browser write access.
+                        To apply a diff yourself, download the approved patch, apply it locally, then select the project root to synchronize.
                       </p>
                     </div>
                   )}

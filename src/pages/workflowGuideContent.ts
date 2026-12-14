@@ -42,7 +42,7 @@ export const guideTopics: readonly GuideTopic[] = [
     steps: [
       { title: "Verify your email", page: "profile", detail: "If prompted, open Profile, select Send verification code, then enter the six-digit code and select Verify email. The hosted workspace opens after verification." },
       { title: "Choose a personal AI provider", page: "settings", detail: "Open Model provider and choose Bring your own API key. Select NVIDIA, OpenAI, Anthropic or Hugging Face, enter a supported model identifier and key, then select Save configuration. Hosted initial reviews require personal OpenAI. Hosted Investigation requires a personal provider." },
-      { title: "Connect a folder or resume a project", page: "repositories", detail: "Choose Open local folder for a new codebase, or Open session on a saved project. Opening an existing session lets you read its saved snapshot without granting local file access again." },
+      { title: "Connect a folder or resume a project", page: "repositories", detail: "Choose Open local folder or Import folder (read-only) for a new codebase, or Open session on a saved project. Opening an existing session lets you read its saved snapshot without granting local file access again." },
     ],
     outcome: "You can access your workspace. A saved snapshot gives ForgePath a specific source version to search, investigate, review and test.",
     next: [
@@ -63,9 +63,9 @@ export const guideTopics: readonly GuideTopic[] = [
   {
     id: "connect-project", label: "Import or resume a project", title: "Connect your source code",
     intro: "A snapshot is a saved copy of eligible source files. Use it to work from the same version even when your local folder changes.",
-    prerequisites: ["To upload, use HTTPS or localhost and a browser that supports the folder picker, such as desktop Chrome or Edge.", "Review the file list before uploading. Use personal OpenAI for the hosted initial review."],
+    prerequisites: ["Use HTTPS or localhost with native folder access or a browser that supports read-only folder selection.", "Review the file list before uploading. Use personal OpenAI for the hosted initial review."],
     steps: [
-      { title: "Open the local folder", page: "repositories", detail: "Select Open local folder and grant read access to the project root. Browse the tree and inspect text files before preparing the snapshot." },
+      { title: "Open the local folder", page: "repositories", detail: "Select Open local folder and grant read access, or use Import folder (read-only) when native access is unavailable or denied. Choose the project root and inspect the files before preparing the snapshot." },
       { title: "Preview eligible files", detail: "Select Preview eligible files and check the file count, size, and exclusions. ForgePath uploads eligible text files when you confirm. Choose a new project or the matching existing project." },
       { title: "Confirm the snapshot", detail: "Confirm selection saves the snapshot and attempts to queue a bounded, read-only initial review. That review sends selected source to the configured provider and may use credits. If review submission fails, the uploaded snapshot is still available." },
     ],
@@ -76,7 +76,7 @@ export const guideTopics: readonly GuideTopic[] = [
       { label: "Recover a folder or snapshot", topic: "verify-history", detail: "Choose the appropriate recovery path for your saved session." },
     ],
     notes: [
-      { title: "Reopen, reconnect, or restore", page: "repositories", detail: "Open session uses the existing saved snapshot. Reconnect local folder checks the selected folder against it and restores browser access. Use Attach folder if the project has no snapshot, Restore snapshot for missing source, or Retry availability after a temporary lookup failure. Restoring to the same project creates a new active snapshot and preserves earlier history without starting a review." },
+      { title: "Reopen, reconnect, or restore", page: "repositories", detail: "Open session uses the saved snapshot. Reconnect local folder checks the selected folder and remembers access where supported. Verify folder (read-only) checks a fresh selection without remembering access. Use Attach folder if the project has no snapshot, Restore snapshot for missing source, or Retry availability after a temporary lookup failure. Restoration preserves earlier history without starting a review." },
     ],
   },
   {
@@ -151,7 +151,7 @@ export const guideTopics: readonly GuideTopic[] = [
     steps: [
       { title: "Inspect the uploaded-project diff", page: "tasks", detail: "Check the target path and changed lines, copy the diff if needed, and compare with the finding and approved plan." },
       { title: "Record the appropriate decision", page: "approvals", detail: "Approve or reject a regular proposal in Tasks or Uploaded project approvals. When the proposal requires test-bound approval, open the latest matching job in Test Lab, inspect the evidence, then use Approve this tested repair when eligible." },
-      { title: "Download or apply the approved proposal", page: "tasks", detail: "You can download the approved diff. To apply through ForgePath, reconnect the matching folder in Repositories if needed, select Apply to local folder and confirm. ForgePath checks the existing local file and project snapshot before the write and uploads the synchronized snapshot." },
+      { title: "Download or apply the approved proposal", page: "tasks", detail: "Use Apply to local folder with a matching connected folder and browser write access. Otherwise, download the approved diff and apply it locally. Choose Synchronize manually applied patch, reselect the project root, and confirm. ForgePath verifies the exact approved transition and any required test evidence before publishing the snapshot." },
     ],
     outcome: "Approval records a decision. A successful separate application updates the local file, saves a new snapshot and marks the task Applied.",
     next: [
@@ -187,7 +187,7 @@ export const guideTopics: readonly GuideTopic[] = [
     intro: "Check the active snapshot and recorded outcomes after applying a change. Earlier evidence stays tied to the source and proposal that produced it.",
     prerequisites: ["A saved project. For post-application verification, have the task and synchronized snapshot available."],
     steps: [
-      { title: "Verify the synchronized snapshot", page: "repositories", detail: "Open the project session and check its active snapshot and inventory. Confirm the approved change in your local folder. For an interrupted sync, use Apply to local folder again only if the same task is still approved on the same snapshot. An already-applied matching file can be synchronized without a second write." },
+      { title: "Verify the synchronized snapshot", page: "repositories", detail: "Open the project session and check its active snapshot and inventory. For an interrupted upload, refresh the task. If the same patch remains approved on the same snapshot, use Synchronize manually applied patch and reselect the folder. A connected writable folder can also retry through Apply to local folder." },
       { title: "Find the saved decisions and test output", page: "tasks", detail: "Confirm the original task is Applied. Use Show history for older tasks. In Test Lab, inspect the original baseline and candidate results, and retest the new saved snapshot when execution is available." },
       { title: "Trace related activity", page: "runs", detail: "Use Agent runs for the initial review, uploaded-project workflow status and older server-workspace runs. Open the matching Investigation conversation when you need the source evidence or original answer." },
     ],
@@ -220,7 +220,7 @@ export const guideTopics: readonly GuideTopic[] = [
     prerequisites: ["Keep the project, snapshot and task identifiers visible when comparing a failure with earlier evidence."],
     steps: [
       { title: "Workspace keeps returning to Profile", page: "profile", detail: "Verify the signed-in account from Profile. If a code is expired, request another when the resend control is available." },
-      { title: "Folder won’t open or the snapshot changed", page: "repositories", detail: "Use a supported browser on HTTPS or localhost, choose the original root, and check the current snapshot. Reconnect the folder for local permissions or restore missing source through the saved project’s action." },
+      { title: "Folder won’t open or the snapshot changed", page: "repositories", detail: "Use HTTPS or localhost and select the original project root. Try read-only import if native access is denied. Use Verify folder (read-only) to check a matching snapshot or restore missing source through the saved project’s action." },
       { title: "AI review or retrieval is unavailable", page: "settings", detail: "Check the saved personal provider, model access and reported limits. Hosted initial review requires OpenAI. If semantic retrieval is unavailable, search by keyword or use structural and lexical Investigation context." },
       { title: "A test is queued, paused or cannot approve a patch", page: "tests", detail: "Check runner availability, worker status and job phase. If submissions are paused, read the recorded results. If approval evidence is stale, select the current candidate and matching snapshot when testing is available." },
     ],

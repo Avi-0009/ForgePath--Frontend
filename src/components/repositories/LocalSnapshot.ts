@@ -1,4 +1,5 @@
 import type { SnapshotFile } from "../../Api/ProjectActivation";
+import { folderEntries, type LocalFolder } from "./ReadOnlyFolder";
 
 const MAX_FILES = 1000;
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -168,7 +169,7 @@ export const verifyLocalPatchSnapshot = async (
 };
 
 export const collectLocalSnapshot = async (
-  root: FileSystemDirectoryHandle,
+  root: LocalFolder,
 ): Promise<BuildResult> => {
   const files: SnapshotFile[] = [];
   const assetPaths: string[] = [];
@@ -179,12 +180,9 @@ export const collectLocalSnapshot = async (
   let skippedDirectories = 0;
   const encoder = new TextEncoder();
 
-  const scan = async (directory: FileSystemDirectoryHandle, parents: string[]): Promise<void> => {
+  const scan = async (directory: LocalFolder, parents: string[]): Promise<void> => {
     scannedDirectories += 1;
-    const entries = directory as unknown as {
-      values: () => AsyncIterable<FileSystemHandle>;
-    };
-    for await (const handle of entries.values()) {
+    for await (const handle of folderEntries(directory)) {
       if (handle.name.startsWith(".") || handle.name.includes("/") ||
           handle.name.includes("\\") || handle.name.includes(":")) {
         skippedFiles += 1;
@@ -198,7 +196,7 @@ export const collectLocalSnapshot = async (
         if (parents.length + 2 > MAX_DEPTH) {
           throw new Error("Folder depth exceeds the 12-level snapshot limit.");
         }
-        await scan(handle as FileSystemDirectoryHandle, [...parents, handle.name]);
+        await scan(handle, [...parents, handle.name]);
         continue;
       }
       const extension = handle.name.toLowerCase().split(".").at(-1) ?? "";
@@ -222,7 +220,7 @@ export const collectLocalSnapshot = async (
         continue;
       }
       if (files.length >= MAX_FILES) throw new Error("Project exceeds the 1,000-file snapshot limit.");
-      const file = await (handle as FileSystemFileHandle).getFile();
+      const file = await handle.getFile();
       if (file.size > MAX_FILE_BYTES) {
         throw new Error("A source file exceeds the 1 MB limit.");
       }

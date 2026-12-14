@@ -22,7 +22,9 @@ The authenticated **Workflow guide** at `/guide` is under **System**. It include
 3. Turn an initial review finding into a task. In **Tasks**, authorize planning, review the plan and generate a patch proposal. Inspect the exact diff and record decisions in **Tasks** or **Approvals**. Proposals that require test-bound approval need matching evidence in **Test Lab**.
 4. To apply an approved patch, select **Apply to local folder**. The browser verifies the target and writes the approved change, then synchronizes a new snapshot. **Tasks**, **Agent runs** and **Test Lab** retain earlier decisions, progress and results.
 
-Folder selection and application use the browser’s File System Access API on HTTPS or localhost. Other browsers can still access saved snapshots where supported.
+Use ForgePath on HTTPS or localhost. **Open local folder** uses the browser’s native File System Access API where available, such as desktop Chrome and Edge. **Import folder (read-only)** uses a standard directory input on browsers that expose it, including the tested Brave and Firefox builds. It is also available if native access is denied. Preview and confirm before uploading. Read-only selections are temporary. Use **Verify folder (read-only)** to compare a fresh selection against a saved snapshot.
+
+If browser write access is unavailable, use **Download approved .diff** in Tasks and apply it locally. Then choose **Synchronize manually applied patch** and select the project root. ForgePath verifies the entire eligible source tree and the exact approved transition before publishing a new snapshot. Test-bound approvals still require the original test evidence. Playwright WebKit coverage does not verify macOS or iOS Safari.
 
 ### Route map
 

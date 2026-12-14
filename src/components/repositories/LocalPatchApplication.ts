@@ -1,5 +1,6 @@
 import {
   prepareProjectReviewTaskPatchApplication,
+  type ProjectPatchApplication,
   type ProjectReviewTask,
 } from "../../Api/ProjectReviewTasks";
 import {
@@ -17,6 +18,7 @@ import {
   getSavedFolder,
   requestFolderWritePermission,
 } from "./SavedFolderAccess";
+import type { ReadOnlyFolder } from "./ReadOnlyFolder";
 
 type WritableFileHandle = FileSystemFileHandle & {
   createWritable: (options?: { keepExistingData?: boolean }) => Promise<{
@@ -115,6 +117,39 @@ export const applyApprovedPatchToSavedFolder = async (
   return applyLockedPatch(token, userId, projectId, task, isCurrent);
 });
 
+const validateAuthorization = (authorization: ProjectPatchApplication, projectId: string, task: ProjectReviewTask) => {
+  if (authorization.project_id !== projectId || authorization.task_id !== task.id) {
+    throw new Error("The server returned a mismatched patch authorization.");
+  }
+  if (authorization.snapshot_id !== task.snapshot_id ||
+      authorization.relative_path !== task.path ||
+      authorization.proposed_sha256 !== task.patch?.proposed_sha256) {
+    throw new Error("The server returned a changed patch authorization. Refresh this task.");
+  }
+};
+
+export const synchronizeManuallyAppliedPatch = async (
+  token: string,
+  projectId: string,
+  task: ProjectReviewTask,
+  folder: ReadOnlyFolder,
+  isCurrent: () => boolean,
+): Promise<SnapshotReceipt> => withLocalPatchLock(`forgepath:local-patch:${projectId}`, async () => {
+  requireCurrent(isCurrent);
+  const authorization = await prepareProjectReviewTaskPatchApplication(token, projectId, task);
+  requireCurrent(isCurrent);
+  validateAuthorization(authorization, projectId, task);
+  const snapshot = await collectLocalSnapshot(folder);
+  const verified = await verifyLocalPatchSnapshot(snapshot.files, authorization);
+  if (!verified.alreadyWritten) {
+    throw new Error("The approved patch is missing from the selected folder. Apply the downloaded diff locally, then select the folder again.");
+  }
+  // The bound upload rechecks current approval, evidence, base snapshot and
+  // exact source transition under the server's project lock.
+  return synchronizeApprovedPatch(token, projectId, task, authorization.snapshot_id,
+    snapshot, verified.updatedSha256, isCurrent);
+});
+
 const applyLockedPatch = async (
   token: string,
   userId: string,
@@ -122,7 +157,9 @@ const applyLockedPatch = async (
   task: ProjectReviewTask,
   isCurrent: () => boolean,
 ): Promise<SnapshotReceipt> => {
-  const savedFolder = await getSavedFolder(userId, projectId);
+  const savedFolder = await getSavedFolder(userId, projectId).catch(() => {
+    throw new Error("Saved folder access is unavailable. Download the approved diff and use read-only synchronization after applying it locally.");
+  });
   requireCurrent(isCurrent);
   if (!savedFolder) {
     throw new Error("Reconnect this project's local folder before applying the patch.");
@@ -133,14 +170,7 @@ const applyLockedPatch = async (
     projectId,
     task,
   );
-  if (authorization.project_id !== projectId || authorization.task_id !== task.id) {
-    throw new Error("The server returned a mismatched patch authorization.");
-  }
-  if (authorization.snapshot_id !== task.snapshot_id ||
-      authorization.relative_path !== task.path ||
-      authorization.proposed_sha256 !== task.patch?.proposed_sha256) {
-    throw new Error("The server returned a changed patch authorization. Refresh this task.");
-  }
+  validateAuthorization(authorization, projectId, task);
 
   requireCurrent(isCurrent);
   const currentSnapshot = await collectLocalSnapshot(savedFolder.handle);
@@ -293,7 +323,7 @@ const synchronizeApprovedPatch = async (
     throw new Error(
       `The approved local change is present, but ForgePath could not confirm snapshot synchronization: ${reason}. ` +
       "Refresh the task first. If already applied, no further action is needed. " +
-      "If still approved on the same snapshot, use Apply to local folder again to synchronize without rewriting the file.",
+      "If still approved on the same snapshot, retry synchronization from the exact patched folder.",
       { cause: error },
     );
   }
