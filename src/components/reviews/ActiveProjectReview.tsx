@@ -1,12 +1,11 @@
 import { CopyableOutput } from "../shared/CopyableOutput";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   FileSearch,
   LoaderCircle,
 } from "lucide-react";
-import { HTTPError } from "ky";
 import { getProjectTestSnapshot } from "../../Api/Engineering";
 import {
   createProjectReviewTask,
@@ -15,7 +14,6 @@ import {
 
 import {
   getLatestProjectReview,
-  startProjectReview,
   getProject,
   type ActivatedProject,
   type ProjectReview,
@@ -24,6 +22,7 @@ import {
 
 import { useAuthStore } from "../../store/useAuthStore";
 import { useActiveProjectId } from "../../store/useActiveProjectId";
+import { initialReviewIssue, useInitialReviewSubmission } from "./useInitialReviewSubmission";
 
 type Props = {
   detailed?: boolean;
@@ -31,6 +30,7 @@ type Props = {
 
 const ActiveProjectReview = ({ detailed = false }: Props) => {
   const token = useAuthStore((state) => state.token);
+  const userId = useAuthStore((state) => state.user?.id);
   const projectId = useActiveProjectId();
 
   const [loadedProject, setProject] =
@@ -50,21 +50,22 @@ const ActiveProjectReview = ({ detailed = false }: Props) => {
       : null;
 
   const [loading, setLoading] = useState(true);
-  const [retrying, setRetrying] = useState(false);
+  const [snapshot, setSnapshot] = useState<{ project_id: string; snapshot_id: string } | null>(null);
+  const snapshotId = snapshot?.project_id === projectId ? snapshot.snapshot_id : null;
+  const submission = useInitialReviewSubmission(userId, projectId, snapshotId);
+  const reviewRevision = useRef(0);
+  const canStartReview = Boolean(snapshotId && !loading && (!review ||
+    review.snapshot_id !== snapshotId || review.status === "interrupted" || review.status === "failed"));
 
   const retryReview = async () => {
-    if (!token || !projectId || retrying) return;
+    if (!userId || !projectId || !snapshotId || !canStartReview || submission.pending ||
+        submission.issue?.retryable === false) return;
     if (!window.confirm("Start a new review of the current saved snapshot? This can incur additional AI charges.")) return;
-    setRetrying(true);
-    try {
-      const result = await startProjectReview(token, projectId);
+    await submission.submit(userId, projectId, snapshotId, (result) => {
+      reviewRevision.current += 1;
       setReview(result);
       setErrorData(null);
-    } catch {
-      setErrorData({ projectId, message: "Could not restart the review. Another review may still be active. Refresh and try again." });
-    } finally {
-      setRetrying(false);
-    }
+    });
   };
 
   const [errorData, setErrorData] = useState<{
@@ -133,28 +134,25 @@ const ActiveProjectReview = ({ detailed = false }: Props) => {
     let cancelled = false;
 
     const refresh = async () => {
+      const revision = reviewRevision.current;
+      const isCurrent = () => !cancelled && revision === reviewRevision.current;
       try {
         const [result, snapshot] = await Promise.all([
           getLatestProjectReview(token, projectId),
           getProjectTestSnapshot(token, projectId),
         ]);
 
-        if (!cancelled) {
+        if (isCurrent()) {
+          setSnapshot(snapshot);
           setReview(result?.snapshot_id === snapshot.snapshot_id ? result : null);
           setErrorData(null);
         }
       } catch (cause) {
-        if (!cancelled) {
+        const issue = await initialReviewIssue(cause);
+        if (isCurrent()) {
+          setSnapshot(null);
           setReview(null);
-
-          setErrorData({
-            projectId,
-            message:
-              cause instanceof HTTPError &&
-              cause.response.status === 404
-                ? "No initial review has been started for this project."
-                : "Could not load this project's review.",
-          });
+          setErrorData({ projectId, message: issue.retryable ? "Could not verify this project's snapshot and review. Check Repositories and try again." : issue.message });
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -356,10 +354,17 @@ const ActiveProjectReview = ({ detailed = false }: Props) => {
         </p>
       )}
 
-      {(!loading && !error && !review || review?.status === "interrupted" || review?.status === "failed") && (
-        <button type="button" className="btn mt-3 text-xs" disabled={retrying}
+      {canStartReview && submission.issue && (
+        <p role="alert" className="mt-3 text-xs text-status-amber">
+          {submission.issue.message}
+          {submission.issue.settings && <> <Link className="text-app-accent underline" to="/settings">Open Settings</Link></>}
+        </p>
+      )}
+
+      {canStartReview && submission.issue?.retryable !== false && (
+        <button type="button" className="btn mt-3 text-xs" disabled={submission.pending}
           onClick={() => void retryReview()}>
-          {retrying ? "Starting review…" : "Start review of current snapshot (AI charges may apply)"}
+          {submission.pending ? "Starting review…" : submission.issue ? "Retry review of saved snapshot" : "Start review of current snapshot (AI charges may apply)"}
         </button>
       )}
 

@@ -106,11 +106,11 @@ export const uploadProjectSnapshot = (
 );
 
 export const startProjectReview = (token: string, projectId: string) =>
-  requestWithTokenRefresh(token, (accessToken) =>
-    apiClient.post(`projects/${encodeURIComponent(projectId)}/reviews`, {
-      headers: headers(accessToken),
-    }).json<ProjectReview>(),
-  );
+  // The snapshot preflight can refresh the session. Never replay this paid action.
+  apiClient.post(`projects/${encodeURIComponent(projectId)}/reviews`, {
+    headers: headers(token),
+    retry: 0,
+  }).json<ProjectReview>();
 
 export const getLatestProjectReview = (token: string, projectId: string) =>
   requestWithTokenRefresh(token, (accessToken) =>

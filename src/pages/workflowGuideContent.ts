@@ -65,9 +65,9 @@ export const guideTopics: readonly GuideTopic[] = [
     intro: "A snapshot is a saved copy of eligible source files. Use it to work from the same version even when your local folder changes.",
     prerequisites: ["Use HTTPS or localhost with native folder access or a browser that supports read-only folder selection.", "Review the file list before uploading. Use personal OpenAI for the hosted initial review."],
     steps: [
-      { title: "Open the local folder", page: "repositories", detail: "Select Open local folder and grant read access, or use Import folder (read-only) when native access is unavailable or denied. Choose the project root and inspect the files before preparing the snapshot." },
+      { title: "Open the local folder", page: "repositories", detail: "Choose Open local folder when the browser offers native read access, or choose Import folder (read-only) if access is unavailable or denied. Choose the project root. A read-only selection can be previewed and uploaded but cannot grant future write access." },
       { title: "Preview eligible files", detail: "Select Preview eligible files and check the file count, size, and exclusions. ForgePath uploads eligible text files when you confirm. Choose a new project or the matching existing project." },
-      { title: "Confirm the snapshot", detail: "Confirm selection saves the snapshot and attempts to queue a bounded, read-only initial review. That review sends selected source to the configured provider and may use credits. If review submission fails, the uploaded snapshot is still available." },
+      { title: "Confirm the snapshot", detail: "Confirm selection saves the snapshot and attempts to queue a bounded, read-only initial review. That review sends selected source to the configured provider and may use credits. If submission fails, follow the reported guidance and use Retry review of saved snapshot when offered. The retry uses the saved source." },
     ],
     outcome: "Repositories shows the active session, saved snapshot and inventory. The original folder stays untouched during import.",
     next: [
@@ -221,6 +221,7 @@ export const guideTopics: readonly GuideTopic[] = [
     steps: [
       { title: "Workspace keeps returning to Profile", page: "profile", detail: "Verify the signed-in account from Profile. If a code is expired, request another when the resend control is available." },
       { title: "Folder won’t open or the snapshot changed", page: "repositories", detail: "Use HTTPS or localhost and select the original project root. Try read-only import if native access is denied. Use Verify folder (read-only) to check a matching snapshot or restore missing source through the saved project’s action." },
+      { title: "Optional native access in Brave", page: "repositories", detail: "Brave can use read-only folder selection with Shields enabled. If you want native access, open brave://flags/#file-system-access-api in Brave, enable File System Access API if listed, then relaunch. Availability of this experimental setting varies by version." },
       { title: "AI review or retrieval is unavailable", page: "settings", detail: "Check the saved personal provider, model access and reported limits. Hosted initial review requires OpenAI. If semantic retrieval is unavailable, search by keyword or use structural and lexical Investigation context." },
       { title: "A test is queued, paused or cannot approve a patch", page: "tests", detail: "Check runner availability, worker status and job phase. If submissions are paused, read the recorded results. If approval evidence is stale, select the current candidate and matching snapshot when testing is available." },
     ],

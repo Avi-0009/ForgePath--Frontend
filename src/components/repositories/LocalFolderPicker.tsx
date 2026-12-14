@@ -27,7 +27,6 @@ import {
   type SnapshotAvailabilityInfo,
   getProject,
   getLatestProjectReview,
-  startProjectReview,
   uploadProjectSnapshot,
   listProjects,
   type ActivatedProject,
@@ -44,8 +43,12 @@ import {
   saveFolder,
   type SavedFolderAccess,
 } from "./SavedFolderAccess";
-import { forgetDeletedProject, getActiveProjectId, setActiveProjectId, useActiveProjectId, useRestoreLastProject } from "../../store/useActiveProjectId";
+import { forgetDeletedProject, getActiveProjectId, getProjectSelectionRevision, setActiveProjectId, useActiveProjectId, useRestoreLastProject } from "../../store/useActiveProjectId";
 import { getProjectTestSnapshot } from "../../Api/Engineering";
+import { useInitialReviewSubmission } from "../reviews/useInitialReviewSubmission";
+
+const nativeAccessDeniedByBrowser = (cause: unknown) =>
+  cause instanceof DOMException && (cause.name === "NotAllowedError" || cause.name === "SecurityError");
 
 type Entry = {
   name: string;
@@ -231,12 +234,21 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
   const readOnlySelection = useRef<((files: File[]) => Promise<void>) | null>(null);
   const canSelectReadOnly = supportsDirectoryInput();
   const canOpenNative = Boolean(getNativeDirectoryPicker());
+  const [nativeDenied, setNativeDenied] = useState(false);
+  const activationInFlight = useRef(false);
+  const mountedPicker = useRef(false);
+  useEffect(() => {
+    mountedPicker.current = true;
+    return () => { mountedPicker.current = false; };
+  }, []);
   const [reconnectNotice, setReconnectNotice] = useState<{ error: boolean; message: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ActivatedProject | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const deletingRef = useRef(false);
   const [activeSnapshotId, setActiveSnapshotId] = useState<string | null>(null);
+  const submission = useInitialReviewSubmission(userId, activeProjectId, activeSnapshotId);
+  const reviewRevision = useRef(0);
   const [locations, setLocations] = useState<FolderLocation[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [selectedFile, setSelectedFile] = useState("");
@@ -452,9 +464,10 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
     }
     let mounted = true;
     const refresh = async () => {
+      const revision = reviewRevision.current;
       try {
         const latest = await getLatestProjectReview(token, activeProject.id);
-        if (mounted) setReview(latest);
+        if (mounted && revision === reviewRevision.current) setReview(latest);
       } catch {
         // No completed or running review yet. Project activation remains valid.
       }
@@ -497,13 +510,13 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
   };
 
   const confirmSelection = async () => {
-    const guard = createWorkspaceRequestGuard();
     const restoring = recoveryProjectId !== null;
     if (
       !current ||
       !token ||
       !userId ||
       !projectTarget ||
+      activationInFlight.current ||
       loading ||
       preparedSnapshot?.handle !== current.handle ||
       (recoveryProjectId !== null && (projectTarget !== recoveryProjectId || current.handle !== root?.handle))
@@ -511,6 +524,11 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
       return;
     }
 
+    const sessionCurrent = createWorkspaceRequestGuard();
+    const guard = () => mountedPicker.current && sessionCurrent();
+    let selectionRevision = getProjectSelectionRevision(userId);
+    const isCurrent = () => guard() && getProjectSelectionRevision(userId) === selectionRevision;
+    activationInFlight.current = true;
     setLoading(true);
     setError("");
     setActivationMessage("Preparing eligible source files locally…");
@@ -518,7 +536,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
     try {
       const snapshot = await collectLocalSnapshot(current.handle);
       const sha256 = await computeSnapshotSha256(snapshot.files);
-      if (!guard()) return;
+      if (!isCurrent()) return;
 
       if (
         sha256 !== preparedSnapshot.sha256 ||
@@ -546,7 +564,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
           ? (await createProject(token, current.name)).id
           : projectTarget);
 
-      if (!guard()) return;
+      if (!isCurrent()) return;
       setPendingProjectId(projectId);
 
       const uploaded = await uploadProjectSnapshot(
@@ -557,11 +575,13 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
         restoring ? "missing" : undefined,
       );
 
+      if (!isCurrent()) return;
       const project = await getProject(token, projectId);
-      if (!guard()) return;
+      if (!isCurrent()) return;
       setActiveSnapshotId(uploaded.snapshot_id);
       setReview(null);
       setActiveProjectId(userId, project.id);
+      selectionRevision = getProjectSelectionRevision(userId);
       setReceipt(uploaded);
       setActiveProject(project);
 
@@ -587,7 +607,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
       if (!("readOnly" in handle)) {
         try {
           await saveFolder(userId, project.id, handle);
-          if (!guard()) return;
+          if (!isCurrent()) return;
           const id = `${userId}:${project.id}`;
           setSavedData((previous) => ({
             userId,
@@ -596,11 +616,11 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
             permissions: { ...(previous?.userId === userId ? previous.permissions : {}), [id]: "granted" },
           }));
         } catch {
-          if (guard()) setError("Project saved, but this browser could not remember the folder handle.");
+          if (isCurrent()) setError("Project saved, but this browser could not remember the folder handle.");
         }
       }
 
-      if (!guard()) return;
+      if (!isCurrent()) return;
       if (restoring) {
         setRecoveryProjectId(null);
         setAvailabilityRevision((value) => value + 1);
@@ -608,38 +628,39 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
         return;
       }
       setActivationMessage(
-        `${snapshot.files.length} source files saved ` +
-        `(${snapshot.skippedFiles} skipped). ` +
-        "Starting the initial review…",
-      );
-
-      try {
-        setReview(await startProjectReview(token, project.id));
-
-        setActivationMessage(
-          "Project activated and initial codebase review queued." +
+        "Project activated. Source snapshot saved." +
           (uploaded.applied_patch_count > 0
             ? ` Detected ${uploaded.applied_patch_count} approved patch${uploaded.applied_patch_count === 1 ? "" : "es"} in this snapshot.`
             : ""),
-        );
-      } catch {
-        setActivationMessage(
-          "Project activated. Review could not start; " +
-          "check the backend migration and review service.",
-        );
-      }
+      );
+      await submission.submit(userId, project.id, uploaded.snapshot_id, recordReview);
     } catch (cause) {
-      if (!guard()) return;
-      setError(await projectErrorDetail(cause,
+      if (!isCurrent()) return;
+      const message = await projectErrorDetail(cause,
         cause instanceof Error && !("response" in cause)
           ? cause.message
-          : "Project activation failed. Please check the backend and retry."));
+          : "Project activation failed. Please check the backend and retry.");
+      if (!isCurrent()) return;
+      setError(message);
       if (restoring) setAvailabilityRevision((value) => value + 1);
 
       setActivationMessage("");
     } finally {
-      setLoading(false);
+      activationInFlight.current = false;
+      if (guard()) setLoading(false);
     }
+  };
+
+  const recordReview = (result: ProjectReview) => {
+    reviewRevision.current += 1;
+    setReview(result);
+  };
+
+  const retryInitialReview = () => {
+    if (!userId || !activeProject || !activeSnapshotId || !submission.issue?.retryable || submission.pending ||
+        (review && review.status !== "failed" && review.status !== "interrupted")) return;
+    if (!window.confirm("Retry the initial review of this saved snapshot? AI charges may apply.")) return;
+    void submission.submit(userId, activeProject.id, activeSnapshotId, recordReview);
   };
 
   const forgetActiveProject = () => {
@@ -754,6 +775,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
       // The picker must be invoked directly from the user gesture, before any await.
       const handle = selected ?? await picker!.call(window, { id: "forgepath-local-repository", mode: "read" });
       if (!guard()) return;
+      if (!selected) setNativeDenied(false);
       let remembered = false;
       const verified = await verifyAndRememberLocalFolder(projectId, {
         readSnapshot: () => getProjectTestSnapshot(token, projectId),
@@ -784,6 +806,11 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
     } catch (cause) {
       if (!guard()) return;
       if (cause instanceof DOMException && cause.name === "AbortError") return;
+      if (!selected && nativeAccessDeniedByBrowser(cause)) {
+        setNativeDenied(true);
+        setReconnectNotice({ error: true, message: "The browser denied native folder access. If available, use Verify folder (read-only) to check the snapshot." });
+        return;
+      }
       const fallback = !selected && canSelectReadOnly ? " Use Verify folder (read-only) to check without a saved handle." : "";
       setReconnectNotice({ error: true, message: (cause instanceof Error ? cause.message : "Unable to reconnect the local folder.") + fallback });
     } finally {
@@ -806,6 +833,7 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
       });
 
       if (!guard()) return;
+      if (!selected) setNativeDenied(false);
       setLoading(true);
       setError("");
       setSelectedFile("");
@@ -832,6 +860,11 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
       }
 
       if (!guard()) return;
+      if (!selected && nativeAccessDeniedByBrowser(cause)) {
+        setNativeDenied(true);
+        setError("");
+        return;
+      }
       const fallback = !selected && canSelectReadOnly ? " Choose the read-only folder option to continue." : "";
       setError(
         (cause instanceof Error
@@ -1043,13 +1076,24 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
             onClick={() => selectReadOnlyFolder((folder) => openFolder(undefined, folder))}>
             Import folder (read-only)
           </button>}
-          {!canOpenNative && !canSelectReadOnly && <p className="text-xs text-app-muted">
-            Folder selection is unavailable here. Open ForgePath over HTTPS or localhost in a browser with folder selection, or open a saved session.
-          </p>}
         </div>
       </div>
 
       <div className="p-4 sm:p-5">
+        {(!canOpenNative || nativeDenied) && (
+          <div className="mb-4 rounded-lg border border-app-line bg-app-panel2 p-3 text-xs text-app-muted">
+            <p role="status">
+              <strong className="text-app-text">{nativeDenied ? "Native folder access was denied." : "Native folder access is unavailable in this browser."}</strong>
+              {" "}{canSelectReadOnly
+                ? "Use Import folder (read-only) to preview and upload a snapshot. To make a change locally, download the approved diff and synchronize after applying it."
+                : "Use HTTPS or localhost with browser folder selection, or open a saved session."}
+            </p>
+            <details className="mt-2">
+              <summary className="cursor-pointer text-app-accent">Optional native access in Brave</summary>
+              <p className="mt-2">If you want native folder access, open <code className="break-all">brave://flags/#file-system-access-api</code> in Brave, enable File System Access API if it is listed, then relaunch. This experimental setting varies by version. You can use read-only import with Shields enabled.</p>
+            </details>
+          </div>
+        )}
         <section
           className="mb-4 rounded-lg border border-app-line bg-app-panel2 p-3"
           aria-label="Previous ForgePath project sessions"
@@ -1568,6 +1612,17 @@ const LocalFolderPicker = ({ refreshSignal = 0 }: LocalFolderPickerProps) => {
           </section>
         )}
         {activationMessage && <p role="status" className="mt-3 text-2xs text-app-muted">{activationMessage}</p>}
+        {submission.pending && <p role="status" className="mt-3 text-xs text-app-muted">Submitting initial review…</p>}
+        {submission.issue && (!review || review.status === "failed" || review.status === "interrupted") && (
+          <div className="mt-3 rounded-lg border border-app-line bg-app-panel2 p-3 text-xs">
+            <p role="alert" className="text-status-amber">
+              {submission.issue.message}
+              {submission.issue.settings && <> <Link className="text-app-accent underline" to="/settings">Open Settings</Link></>}
+            </p>
+            {submission.issue.retryable && <button type="button" className="btn mt-2" disabled={submission.pending || loading}
+              onClick={retryInitialReview}>Retry review of saved snapshot</button>}
+          </div>
+        )}
         {deleteTarget && (
           <NativeModal alert labelledBy="delete-project-title" describedBy="delete-project-description"
             onCancel={() => { if (!deletingRef.current) setDeleteTarget(null); }}>
